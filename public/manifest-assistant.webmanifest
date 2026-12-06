@@ -1,0 +1,20 @@
+{
+  "name": "জারভিস এআই (Jarvis AI) — পার্সোনাল অ্যাসিস্ট্যান্ট",
+  "short_name": "Jarvis AI",
+  "description": "আপনার নিজস্ব স্বয়ংসম্পূর্ণ বাংলা এআই অ্যাসিস্ট্যান্ট — কথা বলবে, মেসেজ পাঠাবে, গান চালাবে, আবহাওয়া বলবে এবং প্রতিদিন নিজে শিখবে।",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#050b18",
+  "theme_color": "#00d4ff",
+  "orientation": "portrait-primary",
+  "lang": "bn-BD",
+  "icons": [
+    {
+      "src": "/assets/icons/jarvis-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

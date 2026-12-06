@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.env
+.env.local
+.DS_Store
+*.log
+.vite/
+android-jarvis/.gradle/
+android-jarvis/app/build/
+android-jarvis/app/src/main/assets/
