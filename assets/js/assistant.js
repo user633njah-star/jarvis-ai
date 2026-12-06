@@ -16,6 +16,7 @@ import {
   searchPlayableMusic,
   askSmartAI
 } from "./assistant-brain.js";
+import { createVoiceSession, extractYouTubeQuery, getVisibleYouTubePosition, isScreenReadRequest } from "./voice-session.js";
 
 // ============================================================================
 // MAIN ASSISTANT CONTROLLER (Voice + Actions + Native Android Bridge + UI)
@@ -26,6 +27,8 @@ const chatHistory = [];
 let recognition = null;
 let isListening = false;
 let deferredInstallPrompt = null;
+const voiceSession = createVoiceSession();
+let lastYouTubeQuery = "";
 
 // Screen Action Watching State
 let isWatchingScreen = false;
@@ -47,7 +50,7 @@ const APP_TARGETS = [
     icon: "💬"
   },
   {
-    keywords: ["youtube", "ইউটিউব", "ইউটিউবে"],
+    keywords: ["youtube", "ইউটিউব", "ইউটিউবে", "यूट्यूब"],
     name: "YouTube",
     webUrl: "https://m.youtube.com",
     pkg: "com.google.android.youtube",
@@ -66,6 +69,13 @@ const APP_TARGETS = [
     webUrl: "https://www.messenger.com",
     pkg: "com.facebook.orca",
     icon: "⚡"
+  },
+  {
+    keywords: ["mx player", "mx প্লেয়ার", "এমএক্স প্লেয়ার", "ম্যাক্স প্লেয়ার"],
+    name: "MX Player",
+    webUrl: "https://play.google.com/store/apps/details?id=com.mxtech.videoplayer.ad",
+    pkg: "com.mxtech.videoplayer.ad",
+    icon: "🎞️"
   },
   {
     keywords: ["chrome", "ব্রাউজার", "গুগল", "google"],
@@ -137,6 +147,7 @@ const els = {
   cfgAssistantName: document.getElementById("cfgAssistantName"),
   cfgOwnerName: document.getElementById("cfgOwnerName"),
   cfgCity: document.getElementById("cfgCity"),
+  cfgRecognitionLanguage: document.getElementById("cfgRecognitionLanguage"),
   cfgProvider: document.getElementById("cfgProvider"),
   cfgGeminiKey: document.getElementById("cfgGeminiKey"),
   cfgGroqKey: document.getElementById("cfgGroqKey"),
@@ -237,7 +248,7 @@ function initSpeechRecognition() {
   if (!SR) return null;
 
   const rec = new SR();
-  rec.lang = "bn-BD";
+  rec.lang = brain.recognitionLanguage || "bn-BD";
   rec.interimResults = true;
   rec.continuous = false;
 
@@ -343,12 +354,29 @@ function toggleVoiceListening() {
   }
 }
 
-// Callback hook for Native Android APK voice recognition
-window.onAndroidVoiceResult = function (spokenText) {
-  if (spokenText && spokenText.trim()) {
-    els.userInput.value = spokenText;
-    handleUserCommand(spokenText.trim());
+// Recognized commands run directly; there is no task list.
+window.onAndroidVoiceResult = async function (spokenText) {
+  const result = voiceSession.accept(spokenText);
+  if (["wake", "ready", "execute"].includes(result.type)) {
+    window.JarvisAndroid?.showCommandTranscript(spokenText);
   }
+  if (result.type === "wake") {
+    showFloatingHud("জি স্যার, বলুন", 3000);
+    window.JarvisAndroid?.acknowledgeWake();
+  } else if (result.type === "ready") {
+    showFloatingHud("বলুন, আমি শুনছি", 3000);
+  } else if (result.type === "cancel") {
+    window.JarvisAndroid?.stopVoiceRecognition();
+    appendBotMessage("শোনা বন্ধ করেছি।");
+  } else if (result.type === "execute") {
+    // Stop the microphone after one instruction; the next tap starts a fresh session.
+    voiceSession.clear();
+    window.JarvisAndroid?.stopVoiceRecognition();
+    for (const command of result.commands) await handleUserCommand(command);
+  }
+};
+window.onAndroidVoiceSessionEnded = function () {
+  voiceSession.clear();
 };
 
 // ----------------------------------------------------------------------------
@@ -492,8 +520,8 @@ function parseWhatsAppIntent(text) {
 function parseMusicIntent(text) {
   const lower = text.toLowerCase();
   const isSongCmd =
-    ((lower.includes("গান") || lower.includes("গজল") || lower.includes("নাশিদ") || lower.includes("মিউজিক") || lower.includes("song") || lower.includes("music")) &&
-      (lower.includes("চালু") || lower.includes("বাজাও") || lower.includes("প্লে") || lower.includes("শোনাও") || lower.includes("play") || lower.includes("দাও"))) ||
+    ((lower.includes("গান") || lower.includes("গজল") || lower.includes("নাশিদ") || lower.includes("মিউজিক") || lower.includes("ভিডিও") || lower.includes("गाना") || lower.includes("गीत") || lower.includes("वीडियो") || lower.includes("video") || lower.includes("song") || lower.includes("music")) &&
+      (lower.includes("চালু") || lower.includes("চালাও") || lower.includes("লাগাও") || lower.includes("বাজাও") || lower.includes("প্লে") || lower.includes("শোনাও") || lower.includes("चलाओ") || lower.includes("बजाओ") || lower.includes("play") || lower.includes("দাও"))) ||
     lower.startsWith("play ");
 
   if (!isSongCmd) return null;
@@ -525,6 +553,8 @@ function parseOpenAppIntent(text) {
     lower.includes("ওপেন") ||
     lower.includes("চালু কর") ||
     lower.includes("চালু করো") ||
+    lower.includes("खोलो") ||
+    lower.includes("खोल") ||
     lower.includes("open ");
 
   if (!hasOpenWord) return null;
@@ -765,6 +795,31 @@ export async function handleUserCommand(rawInput) {
 
   const lower = text.toLowerCase();
 
+  // Read only on explicit request, locally through the Android accessibility service.
+  if (isScreenReadRequest(text) && hasAndroidBridge() && typeof window.JarvisAndroid.readCurrentScreen === "function") {
+    appendBotMessage("দৃশ্যমান লেখা পড়ার চেষ্টা করছি; গোপন ইনপুট ক্ষেত্র বাদ দেওয়া হবে।");
+    window.JarvisAndroid.readCurrentScreen();
+    return;
+  }
+
+  // Explicitly selected first/second video, only on the visible YouTube screen.
+  const videoPosition = getVisibleYouTubePosition(text);
+  if (videoPosition && hasAndroidBridge() && typeof window.JarvisAndroid.playVisibleYouTubeResult === "function") {
+    const ordinal = videoPosition === 2 ? "দুই" : "প্রথম";
+    const reply = `আচ্ছা, ${ordinal} নম্বর ভিডিও চালু করার চেষ্টা করছি।`;
+    appendBotMessage(`${reply} স্ক্রিন চেনা না গেলে নিজে নির্বাচন করুন।`);
+    speakBangla(reply);
+    window.JarvisAndroid.playVisibleYouTubeResult(videoPosition);
+    return;
+  }
+
+  if ((/mx|এমএক্স|ম্যাক্স/i.test(text)) && /ফোল্ডার|folder/i.test(text)) {
+    const reply = "MX Player-এর ফোল্ডার স্বয়ংক্রিয়ভাবে খোলার কাজটি এখনো সমর্থিত নয়। ফোল্ডারটি নিজে খুলুন।";
+    appendBotMessage(reply);
+    speakBangla(reply);
+    return;
+  }
+
   // 0A. Command to START watching user's screen actions
   if (
     (lower.includes("স্ক্রিনে") || lower.includes("দেখে") || lower.includes("কী করছি") || lower.includes("কি করছি")) &&
@@ -896,48 +951,50 @@ export async function handleUserCommand(rawInput) {
     return;
   }
 
-  // 4. Music / Song Player Automation
+  // A search-only request must not start playback or auto-click a result.
+  if (/ইউটিউব|youtube/i.test(text) && /সার্চ|search/i.test(text) && !/চালু|চালাও|লাগাও|প্লে|play|বাজাও|শোনাও/i.test(text)) {
+    const query = extractYouTubeQuery(text) || lastYouTubeQuery;
+    if (!query) {
+      const reply = "কোন শিল্পী, গান বা বিষয় সার্চ করব? নামটি বলুন।";
+      appendBotMessage(reply);
+      speakBangla(reply);
+      return;
+    }
+    lastYouTubeQuery = query;
+    if (hasAndroidBridge() && typeof window.JarvisAndroid.searchYouTube === "function") {
+      window.JarvisAndroid.searchYouTube(query);
+    } else {
+      window.open(`https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`, "_blank", "noopener");
+    }
+    appendBotMessage(`YouTube-এ **${query}** সার্চ করছি।`);
+    return;
+  }
+
+  // 4. Search first, then open the first available video (or show search results).
   const musicQuery = parseMusicIntent(text);
   if (musicQuery) {
-    setReactorMode("thinking", "আপনার পছন্দের গান খুঁজছি ও চালু করছি...");
-    const song = await searchPlayableMusic(musicQuery);
-
-    if (hasAndroidBridge() && typeof window.JarvisAndroid.playYouTube === "function") {
-      window.JarvisAndroid.playYouTube(song.query);
+    const query = extractYouTubeQuery(musicQuery);
+    if (!query) {
+      const reply = "কোন শিল্পী বা কী ধরনের গান চান? নাম বা ক্যাটাগরিটি বলুন।";
+      appendBotMessage(reply);
+      speakBangla(reply);
+      return;
     }
-
-    let playerHtml = "";
-    if (song.videoId) {
-      playerHtml = `
-        <div class="action-card">
-          <div class="action-card-title">🎵 চালু হচ্ছে: ${escapeHtml(song.title)}</div>
-          <div class="yt-frame-wrap">
-            <iframe
-              src="https://www.youtube-nocookie.com/embed/${song.videoId}?autoplay=1&rel=0"
-              allow="autoplay; encrypted-media; picture-in-picture"
-              allowfullscreen>
-            </iframe>
-          </div>
-          <div class="action-btn-row">
-            <a class="act-btn youtube" href="${song.ytUrl}" target="_blank" rel="noopener">▶️ YouTube অ্যাপে শুনুন</a>
-          </div>
-        </div>`;
+    setReactorMode("thinking", "গান খুঁজছি...");
+    lastYouTubeQuery = query;
+    const searchQuery = /ভিডিও|वीडियो|video/i.test(text) ? query : `${query} গান`;
+    const song = await searchPlayableMusic(searchQuery);
+    const safeUrl = escapeHtml(song.ytUrl);
+    if (hasAndroidBridge() && typeof window.JarvisAndroid.openYouTubeResult === "function") {
+      window.JarvisAndroid.openYouTubeResult(song.query, song.videoId || "");
     } else {
-      playerHtml = `
-        <div class="action-card">
-          <div class="action-card-title">🎵 গান প্রস্তুত: "${escapeHtml(song.query)}"</div>
-          <div class="action-btn-row">
-            <a class="act-btn youtube" href="${song.ytUrl}" target="_blank" rel="noopener">▶️ YouTube-এ সরাসরি গানটি চালু করুন</a>
-          </div>
-        </div>`;
       window.open(song.ytUrl, "_blank", "noopener");
     }
-
     const reply = song.videoId
-      ? `বস, **"${song.title}"** গানটি খুঁজে পেয়েছি এবং এখানেই চালু করে দিয়েছি!`
-      : `বস, **"${song.query}"** গানটি YouTube-এ চালু করার জন্য রেডি করেছি!`;
-    appendBotMessage(reply, playerHtml, "মিউজিক ও ইউটিউব ইঞ্জিন");
-    speakBangla(`${song.query} গানটি চালু করছি বস।`);
+      ? `প্রথম পাওয়া ভিডিও **${song.title}** YouTube-এ খোলার চেষ্টা করছি।`
+      : `**${song.query}**-এর সার্চ ফলাফল খুলছি। Accessibility চালু থাকলে প্রথম ভিডিও খোলার চেষ্টা করব; না পারলে নিজে নির্বাচন করুন।`;
+    const card = `<div class="action-card"><div class="action-card-title">🎵 ${escapeHtml(song.query)}</div><div class="action-btn-row"><a class="act-btn youtube" href="${safeUrl}" target="_blank" rel="noopener">▶️ YouTube-এ খুলুন</a></div></div>`;
+    appendBotMessage(reply, card, "মিউজিক ও ইউটিউব ইঞ্জিন");
     return;
   }
 
@@ -990,6 +1047,7 @@ export async function handleUserCommand(rawInput) {
   // 7. Open Any App / Website Intent
   const appTarget = parseOpenAppIntent(text);
   if (appTarget) {
+    speakBangla(`আচ্ছা, ${appTarget.name} ওপেন করছি।`);
     if (hasAndroidBridge() && appTarget.pkg && typeof window.JarvisAndroid.openApp === "function") {
       window.JarvisAndroid.openApp(appTarget.pkg, appTarget.webUrl);
     } else {
@@ -1004,7 +1062,6 @@ export async function handleUserCommand(rawInput) {
         </div>
       </div>`;
     appendBotMessage(reply, card, "সিস্টেম অ্যাপ লঞ্চার");
-    speakBangla(`${appTarget.name} ওপেন করছি।`);
     return;
   }
 
@@ -1070,8 +1127,8 @@ function refreshBrainUI() {
     els.voiceToggleBtn.classList.toggle("active", brain.voiceEnabled);
   }
   if (els.wakeWordBtn) {
-    els.wakeWordBtn.textContent = brain.wakeWordEnabled ? "👂 শুনছে..." : "👂 অটো-লিসেন";
-    els.wakeWordBtn.classList.toggle("active", !!brain.wakeWordEnabled);
+    els.wakeWordBtn.textContent = hasAndroidBridge() ? "👂 ট্যাপ করে শুনুন" : (brain.wakeWordEnabled ? "👂 শুনছে..." : "👂 অটো-লিসেন");
+    els.wakeWordBtn.classList.toggle("active", !hasAndroidBridge() && !!brain.wakeWordEnabled);
   }
 
   // Render Learned Screen Macros
@@ -1135,9 +1192,10 @@ function refreshBrainUI() {
   }
 
   // Populate settings inputs
-  if (els.cfgAssistantName) els.cfgAssistantName.value = brain.assistantName || "জারভিস";
+  if (els.cfgAssistantName) els.cfgAssistantName.value = brain.assistantName || "নিও";
   if (els.cfgOwnerName) els.cfgOwnerName.value = brain.ownerName || "বস";
   if (els.cfgCity) els.cfgCity.value = brain.defaultCity || "Dhaka";
+  if (els.cfgRecognitionLanguage) els.cfgRecognitionLanguage.value = brain.recognitionLanguage || "bn-BD";
   if (els.cfgProvider) els.cfgProvider.value = brain.provider || "auto";
   if (els.cfgGeminiKey) els.cfgGeminiKey.value = brain.geminiKey || "";
   if (els.cfgGroqKey) els.cfgGroqKey.value = brain.groqKey || "";
@@ -1221,6 +1279,7 @@ function bindEvents() {
 
   // Wake Word Continuous Listen Toggle ("জারভিস" / "হে জারভিস")
   els.wakeWordBtn?.addEventListener("click", () => {
+    if (hasAndroidBridge()) { toggleVoiceListening(); return; }
     brain.wakeWordEnabled = !brain.wakeWordEnabled;
     saveBrain(brain);
     refreshBrainUI();
@@ -1303,6 +1362,13 @@ function bindEvents() {
         "বস, ওয়েব ব্রাউজারের ভেতরে ডানপাশের নীল রিয়্যাক্টর সিম্বলটি এখনি আঙুল দিয়ে পুরো স্ক্রিনে উপরে-নিচে সরাতে পারবেন! আর ফোনের হোমস্ক্রিন ও অন্য সব অ্যাপের উপরে ভাসাতে **📱 Android APK** ট্যাব থেকে APK ইনস্টল করে নিন।"
       );
       document.querySelector('[data-tab-target="panelChat"]')?.click();
+    }
+  });
+  document.getElementById("openAccessibilitySettingsBtn")?.addEventListener("click", () => {
+    if (hasAndroidBridge() && typeof window.JarvisAndroid.openAccessibilitySettings === "function") {
+      window.JarvisAndroid.openAccessibilitySettings();
+    } else {
+      appendBotMessage("এই সেটিংস শুধু Android APK-তে পাওয়া যাবে।");
     }
   });
   // Tabs
@@ -1448,9 +1514,12 @@ function bindEvents() {
 
   // Save Settings
   els.saveSettingsBtn?.addEventListener("click", () => {
-    brain.assistantName = els.cfgAssistantName.value.trim() || "জারভিস";
+    brain.assistantName = els.cfgAssistantName.value.trim() || "নিও";
     brain.ownerName = els.cfgOwnerName.value.trim() || "বস";
     brain.defaultCity = els.cfgCity.value.trim() || "Dhaka";
+    brain.recognitionLanguage = els.cfgRecognitionLanguage.value || "bn-BD";
+    if (recognition) recognition.lang = brain.recognitionLanguage;
+    if (hasAndroidBridge() && typeof window.JarvisAndroid.setRecognitionLanguage === "function") window.JarvisAndroid.setRecognitionLanguage(brain.recognitionLanguage);
     brain.provider = els.cfgProvider.value || "auto";
     brain.geminiKey = els.cfgGeminiKey.value.trim();
     brain.groqKey = els.cfgGroqKey.value.trim();
@@ -1475,9 +1544,46 @@ function bindEvents() {
   });
 }
 
+// Independent Android wake controls. Voice wake is deliberately never auto-started.
+window.onWakeWordState = (enabled, message) => {
+  const checkbox = document.getElementById("cfgVoiceWake");
+  if (checkbox) checkbox.checked = enabled;
+  const status = document.getElementById("wakeStatus");
+  if (status) status.textContent = message;
+};
+function bindWakeSettings() {
+  const tap = document.getElementById("cfgTapWake");
+  const voice = document.getElementById("cfgVoiceWake");
+  const bridge = hasAndroidBridge() ? window.JarvisAndroid : null;
+  if (!bridge || typeof bridge.setVoiceWakeEnabled !== "function") {
+    if (tap) tap.disabled = true;
+    if (voice) voice.disabled = true;
+    return;
+  }
+  tap.checked = bridge.isTapWakeEnabled();
+  voice.checked = bridge.isVoiceWakeEnabled();
+  document.getElementById("wakeStatus").textContent = voice.checked ? "ভয়েস ওয়েক চালু।" : "ভয়েস ওয়েক বন্ধ।";
+  tap.addEventListener("change", () => bridge.setTapWakeEnabled(tap.checked));
+  voice.addEventListener("change", () => {
+    const requested = voice.checked;
+    if (requested) document.getElementById("wakeStatus").textContent = "অনুমতি পরীক্ষা করা হচ্ছে…";
+    bridge.setVoiceWakeEnabled(requested);
+  });
+}
+
+// Avoid showing a second in-app bubble when Android's system overlay is active.
+window.onNativeOverlayChanged = (visible) => {
+  if (els.floatingReactor) els.floatingReactor.style.display = visible ? "none" : "";
+};
+
 function bootAssistant() {
+  if (hasAndroidBridge() && typeof window.JarvisAndroid.setRecognitionLanguage === "function") window.JarvisAndroid.setRecognitionLanguage(brain.recognitionLanguage || "bn-BD");
+  if (hasAndroidBridge() && typeof window.JarvisAndroid.isOverlayVisible === "function") {
+    window.onNativeOverlayChanged(window.JarvisAndroid.isOverlayVisible());
+  }
   refreshBrainUI();
   bindEvents();
+  bindWakeSettings();
 
   if ("speechSynthesis" in window) {
     window.speechSynthesis.getVoices();

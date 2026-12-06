@@ -2,15 +2,18 @@ package com.jarvis.banglaai;
 
 import android.Manifest;
 import android.app.SearchManager;
+import androidx.appcompat.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import androidx.core.app.NotificationManagerCompat;
 import android.provider.MediaStore;
 import android.provider.Settings;
 import android.speech.RecognizerIntent;
 import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.WebChromeClient;
@@ -26,16 +29,58 @@ import androidx.core.content.ContextCompat;
 import androidx.webkit.WebViewAssetLoader;
 import java.util.ArrayList;
 import java.util.Locale;
+import org.json.JSONObject;
+import android.widget.Toast;
 
 public class MainActivity extends AppCompatActivity {
 
     private static final int REQ_VOICE = 501;
     private static final int REQ_MIC_PERM = 502;
     private static final int REQ_OVERLAY_PERM = 503;
+    private static final int REQ_WAKE_PERMS = 504;
     private static MainActivity activeInstance;
 
     private WebView webView;
     private TextToSpeech tts;
+    private boolean listenAfterOverlayPermission;
+    private boolean activityVisible;
+    private boolean wakePermissionPending;
+    private boolean wakeStartAfterResume;
+
+
+    public static boolean isVoiceReady() {
+        return activeInstance != null && activeInstance.webView != null;
+    }
+
+    public static void notifyOverlayVisible(boolean visible) {
+        MainActivity activity = activeInstance;
+        if (activity == null || activity.webView == null) return;
+        activity.runOnUiThread(() -> activity.webView.evaluateJavascript(
+            "window.onNativeOverlayChanged && window.onNativeOverlayChanged(" + visible + ");", null));
+    }
+
+    public static void notifyWakeWordState(boolean enabled, String message) {
+        MainActivity activity = activeInstance;
+        if (activity == null || activity.webView == null) return;
+        activity.runOnUiThread(() -> {
+            if (activity.webView != null) activity.webView.evaluateJavascript(
+                "window.onWakeWordState && window.onWakeWordState(" + enabled + "," + JSONObject.quote(message) + ");", null);
+        });
+    }
+
+    public static void deliverVoice(String text) {
+        MainActivity activity = activeInstance;
+        if (activity == null || activity.webView == null) return;
+        activity.runOnUiThread(() -> activity.webView.evaluateJavascript(
+            "window.onAndroidVoiceResult && window.onAndroidVoiceResult(" + JSONObject.quote(text) + ");", null));
+    }
+
+    public static void voiceSessionEnded() {
+        MainActivity activity = activeInstance;
+        if (activity == null || activity.webView == null) return;
+        activity.runOnUiThread(() -> activity.webView.evaluateJavascript(
+            "window.onAndroidVoiceSessionEnded && window.onAndroidVoiceSessionEnded();", null));
+    }
 
     public static void notifyWatchedStepFromAccessibility(final String pkg, final String query) {
         if (activeInstance != null && activeInstance.webView != null) {
@@ -74,10 +119,19 @@ public class MainActivity extends AppCompatActivity {
 
         tts = new TextToSpeech(this, status -> {
             if (status == TextToSpeech.SUCCESS) {
-                int res = tts.setLanguage(new Locale("bn", "BD"));
+                int res = tts.setLanguage(Locale.forLanguageTag(FloatingReactorService.getRecognitionLanguage()));
                 if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
                     tts.setLanguage(new Locale("bn", "IN"));
                 }
+            }
+        });
+
+        tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+            @Override public void onStart(String utteranceId) { }
+            @Override public void onDone(String utteranceId) { resumeWakeListening(utteranceId); }
+            @Override public void onError(String utteranceId) { resumeWakeListening(utteranceId); }
+            private void resumeWakeListening(String utteranceId) {
+                if ("jarvis_wake_reply".equals(utteranceId)) runOnUiThread(FloatingReactorService::resumeAfterReply);
             }
         });
 
@@ -139,16 +193,112 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void startVoicePromptNow() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+            requestOverlayPermission(true);
+            return;
+        }
+        if (!FloatingReactorService.startListening()) {
+            Intent service = new Intent(this, FloatingReactorService.class);
+            service.setAction(FloatingReactorService.ACTION_START_LISTENING);
+            startService(service);
+        }
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        activityVisible = true;
+        if (wakeStartAfterResume) {
+            wakeStartAfterResume = false;
+            enableVoiceWake();
+        }
+        notifyWakeWordState(WakeWordService.isEnabled(), WakeWordService.isEnabled() ? "ভয়েস ওয়েক চালু।" : "ভয়েস ওয়েক বন্ধ।");
+    }
+    @Override protected void onPause() { activityVisible = false; super.onPause(); }
+
+    private void enableVoiceWake() {
+        if (!activityVisible) {
+            notifyWakeWordState(false, "অ্যাপ খুলে ভয়েস ওয়েক চালু করুন।");
+            return;
+        }
+        if (!FloatingReactorService.isOverlayVisible()) {
+            notifyWakeWordState(false, "আগে ভাসমান রিয়্যাক্টর চালু করুন, তারপর আবার চেষ্টা করুন।");
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) requestOverlayPermission(false);
+            else startService(new Intent(this, FloatingReactorService.class));
+            return;
+        }
+        ArrayList<String> needed = new ArrayList<>();
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+            needed.add(Manifest.permission.RECORD_AUDIO);
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            needed.add(Manifest.permission.POST_NOTIFICATIONS);
+        if (!needed.isEmpty()) {
+            wakePermissionPending = true;
+            ActivityCompat.requestPermissions(this, needed.toArray(new String[0]), REQ_WAKE_PERMS);
+            return;
+        }
+        if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) {
+            notifyWakeWordState(false, "নিরাপত্তার জন্য অ্যাপের নোটিফিকেশন চালু করুন, তারপর আবার চেষ্টা করুন।");
+            return;
+        }
         try {
-            Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "bn-BD");
-            intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "জারভিস শুনছে... কমান্ড দিন বস!");
-            startActivityForResult(intent, REQ_VOICE);
-        } catch (Exception ignored) {}
+            ContextCompat.startForegroundService(this, new Intent(this, WakeWordService.class));
+        } catch (RuntimeException e) {
+            notifyWakeWordState(false, "মাইক্রোফোন সার্ভিস চালু হয়নি। অ্যাপ খুলে আবার চেষ্টা করুন।");
+        }
+    }
+
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_WAKE_PERMS && wakePermissionPending) {
+            wakePermissionPending = false;
+            boolean granted = grantResults.length > 0;
+            for (int result : grantResults) granted &= result == PackageManager.PERMISSION_GRANTED;
+            if (granted) {
+                if (activityVisible) enableVoiceWake();
+                else wakeStartAfterResume = true;
+            } else notifyWakeWordState(false, "ভয়েস ওয়েকের জন্য মাইক্রোফোন ও নোটিফিকেশন অনুমতি প্রয়োজন।");
+        }
+    }
+
+    private void requestOverlayPermission(boolean startListening) {
+        listenAfterOverlayPermission = startListening;
+        new AlertDialog.Builder(this)
+            .setTitle("ভাসমান রিয়্যাক্টর")
+            .setMessage("অন্য অ্যাপের উপরে রিয়্যাক্টর দেখাতে পরের সেটিংসে জারভিসের জন্য Draw over other apps চালু করুন।")
+            .setNegativeButton("পরে", (dialog, which) -> listenAfterOverlayPermission = false)
+            .setPositiveButton("সেটিংস খুলুন", (dialog, which) -> {
+                try {
+                    Intent intent = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()));
+                    startActivityForResult(intent, REQ_OVERLAY_PERM);
+                } catch (Exception e) {
+                    listenAfterOverlayPermission = false;
+                    Toast.makeText(this, "অ্যাপ সেটিংস থেকে Draw over other apps চালু করুন", Toast.LENGTH_LONG).show();
+                }
+            })
+            .setOnCancelListener(dialog -> listenAfterOverlayPermission = false)
+            .show();
     }
 
     public class JarvisNativeBridge {
+        @JavascriptInterface public boolean isTapWakeEnabled() {
+            return getSharedPreferences("neo_wake_settings", MODE_PRIVATE).getBoolean("tap", true);
+        }
+        @JavascriptInterface public void setTapWakeEnabled(boolean enabled) {
+            getSharedPreferences("neo_wake_settings", MODE_PRIVATE).edit().putBoolean("tap", enabled).apply();
+        }
+        @JavascriptInterface public boolean isVoiceWakeEnabled() { return WakeWordService.isEnabled(); }
+        @JavascriptInterface public void setVoiceWakeEnabled(boolean enabled) {
+            runOnUiThread(() -> {
+                if (enabled) enableVoiceWake();
+                else {
+                    wakePermissionPending = false;
+                    wakeStartAfterResume = false;
+                    stopService(new Intent(MainActivity.this, WakeWordService.class));
+                    notifyWakeWordState(false, "ভয়েস ওয়েক বন্ধ।");
+                }
+            });
+        }
+
 
         @JavascriptInterface
         public void speak(String text) {
@@ -158,19 +308,146 @@ public class MainActivity extends AppCompatActivity {
         }
 
         @JavascriptInterface
+        public boolean isOverlayVisible() {
+            return FloatingReactorService.isOverlayVisible();
+        }
+
+        @JavascriptInterface
+        public void setRecognitionLanguage(String language) {
+            FloatingReactorService.setRecognitionLanguage(language);
+            runOnUiThread(() -> {
+                if (tts != null) tts.setLanguage(Locale.forLanguageTag(FloatingReactorService.getRecognitionLanguage()));
+            });
+        }
+
+        @JavascriptInterface
+        public void readCurrentScreen() {
+            runOnUiThread(() -> {
+                String text = JarvisAccessibilityService.readVisibleScreen();
+                if (text == null) {
+                    text = "স্ক্রিন পড়তে আগে অ্যাক্সেসিবিলিটি সেটিংসে নিও চালু করুন।";
+                } else if (text.trim().isEmpty()) {
+                    text = "দুঃখিত, এই স্ক্রিনে পড়ার মতো দৃশ্যমান লেখা খুঁজে পাইনি।";
+                }
+                if (tts != null) {
+                    Locale selected = Locale.forLanguageTag(FloatingReactorService.getRecognitionLanguage());
+                    tts.setLanguage(selected);
+                    tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "screen_read");
+                } else {
+                    Toast.makeText(MainActivity.this, "ফোনে টেক্সট টু স্পিচ চালু করুন", Toast.LENGTH_LONG).show();
+                }
+            });
+        }
+
+        @JavascriptInterface
         public void startVoiceRecognition() {
             runOnUiThread(MainActivity.this::startVoicePromptNow);
+        }
+
+        @JavascriptInterface
+        public void acknowledgeWake() {
+            runOnUiThread(() -> {
+                boolean paused = FloatingReactorService.pauseForReply();
+                if (tts == null || tts.speak("জি স্যার, বলুন", TextToSpeech.QUEUE_FLUSH, null, "jarvis_wake_reply") != TextToSpeech.SUCCESS) {
+                    if (paused) FloatingReactorService.resumeAfterReply();
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void showCommandTranscript(String text) {
+            runOnUiThread(() -> FloatingReactorService.showRecognizedText(text));
+        }
+
+        @JavascriptInterface
+        public void showVoiceStatus(String status) {
+            runOnUiThread(() -> Toast.makeText(MainActivity.this, status, Toast.LENGTH_SHORT).show());
+        }
+
+        @JavascriptInterface
+        public void stopVoiceRecognition() {
+            runOnUiThread(FloatingReactorService::stopListening);
+        }
+
+        @JavascriptInterface
+        public void openYouTubeResult(String query, String videoId) {
+            runOnUiThread(() -> {
+                if (query == null || query.trim().isEmpty()) return;
+                Intent intent;
+                if (videoId != null && videoId.matches("[A-Za-z0-9_-]{11}")) {
+                    intent = new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=" + videoId));
+                } else {
+                    intent = new Intent(Intent.ACTION_SEARCH);
+                    intent.putExtra(SearchManager.QUERY, query);
+                }
+                intent.setPackage("com.google.android.youtube");
+                boolean needsFirstResult = videoId == null || !videoId.matches("[A-Za-z0-9_-]{11}");
+                if (needsFirstResult && !JarvisAccessibilityService.playFirstYouTubeResult(query)) {
+                    Toast.makeText(MainActivity.this, "প্রথম ভিডিও বাছতে Accessibility চালু করুন অথবা নিজে বেছে নিন", Toast.LENGTH_LONG).show();
+                }
+                try {
+                    startActivity(intent);
+                } catch (Exception ex) {
+                    JarvisAccessibilityService.cancelYouTubeAction();
+                    Uri fallback = Uri.parse("https://www.youtube.com/results").buildUpon()
+                        .appendQueryParameter("search_query", query).build();
+                    try { startActivity(new Intent(Intent.ACTION_VIEW, fallback)); }
+                    catch (Exception ignored) {
+                        Toast.makeText(MainActivity.this, "YouTube খোলা যায়নি", Toast.LENGTH_LONG).show();
+                    }
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void searchYouTube(String query) {
+            runOnUiThread(() -> {
+                if (query == null || query.trim().isEmpty()) return;
+                JarvisAccessibilityService.cancelYouTubeAction();
+                Intent intent = new Intent(Intent.ACTION_SEARCH);
+                intent.setPackage("com.google.android.youtube");
+                intent.putExtra(SearchManager.QUERY, query);
+                try { startActivity(intent); }
+                catch (Exception ex) {
+                    Uri fallback = Uri.parse("https://www.youtube.com/results").buildUpon()
+                        .appendQueryParameter("search_query", query).build();
+                    try { startActivity(new Intent(Intent.ACTION_VIEW, fallback)); }
+                    catch (Exception ignored) { Toast.makeText(MainActivity.this, "YouTube সার্চ খোলা যায়নি", Toast.LENGTH_LONG).show(); }
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void playVisibleYouTubeResult(int position) {
+            runOnUiThread(() -> {
+                if (!JarvisAccessibilityService.playVisibleYouTubeResult(position)) {
+                    Toast.makeText(MainActivity.this, "ভিডিও বাছতে আগে জারভিস Accessibility চালু করুন", Toast.LENGTH_LONG).show();
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void playFirstVisibleYouTube() {
+            runOnUiThread(() -> {
+                if (!JarvisAccessibilityService.playFirstYouTubeResult("")) {
+                    Toast.makeText(MainActivity.this, "প্রথম ভিডিও বাছতে আগে জারভিস Accessibility চালু করুন", Toast.LENGTH_LONG).show();
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void openAccessibilitySettings() {
+            runOnUiThread(() -> {
+                try { startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); }
+                catch (Exception e) { Toast.makeText(MainActivity.this, "ফোনের Accessibility সেটিংস খুলুন", Toast.LENGTH_LONG).show(); }
+            });
         }
 
         @JavascriptInterface
         public void enableFloatingOverlay() {
             runOnUiThread(() -> {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(MainActivity.this)) {
-                    Intent perm = new Intent(
-                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        Uri.parse("package:" + getPackageName())
-                    );
-                    startActivityForResult(perm, REQ_OVERLAY_PERM);
+                    requestOverlayPermission(false);
                 } else {
                     startService(new Intent(MainActivity.this, FloatingReactorService.class));
                 }
@@ -255,13 +532,17 @@ public class MainActivity extends AppCompatActivity {
         if (requestCode == REQ_VOICE && resultCode == RESULT_OK && data != null) {
             ArrayList<String> matches = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
             if (matches != null && !matches.isEmpty()) {
-                String spoken = matches.get(0).replace("'", "\\'").replace("\n", " ");
-                webView.evaluateJavascript("window.onAndroidVoiceResult && window.onAndroidVoiceResult('" + spoken + "');", null);
+                deliverVoice(matches.get(0));
             }
         } else if (requestCode == REQ_OVERLAY_PERM) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)) {
-                startService(new Intent(this, FloatingReactorService.class));
+                Intent service = new Intent(this, FloatingReactorService.class);
+                if (listenAfterOverlayPermission) service.setAction(FloatingReactorService.ACTION_START_LISTENING);
+                startService(service);
+            } else {
+                Toast.makeText(this, "ওভারলে অনুমতি দেওয়া হয়নি", Toast.LENGTH_SHORT).show();
             }
+            listenAfterOverlayPermission = false;
         }
     }
 
@@ -276,7 +557,10 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
-        if (activeInstance == this) activeInstance = null;
+        if (activeInstance == this) {
+            activeInstance = null;
+            stopService(new Intent(this, WakeWordService.class));
+        }
         if (tts != null) {
             tts.stop();
             tts.shutdown();

@@ -5,12 +5,13 @@
 const BRAIN_STORAGE_KEY = "jarvis_neural_brain_v1";
 
 const DEFAULT_BRAIN = {
-  assistantName: "জারভিস",
+  assistantName: "নিও",
   ownerName: "বস",
   defaultCity: "Dhaka",
   xp: 20,
   totalInteractions: 0,
   voiceEnabled: true,
+  recognitionLanguage: "bn-BD",
   provider: "auto", // auto | gemini | groq | pollinations
   geminiKey: "",
   groqKey: "",
@@ -55,6 +56,7 @@ export function loadBrain() {
     return {
       ...structuredClone(DEFAULT_BRAIN),
       ...parsed,
+      assistantName: parsed.assistantName === "জারভিস" ? "নিও" : (parsed.assistantName || "নিও"),
       contacts: Array.isArray(parsed.contacts) ? parsed.contacts : structuredClone(DEFAULT_BRAIN.contacts),
       memories: Array.isArray(parsed.memories) ? parsed.memories : structuredClone(DEFAULT_BRAIN.memories),
       customSkills: Array.isArray(parsed.customSkills) ? parsed.customSkills : structuredClone(DEFAULT_BRAIN.customSkills),
@@ -93,7 +95,9 @@ export function getBrainLevelInfo(xp = 0) {
 }
 
 export function exportBrainJSON(brain) {
-  return JSON.stringify(brain, null, 2);
+  // Backups may be shared; never include provider credentials.
+  const { geminiKey, groqKey, ...safeBrain } = brain;
+  return JSON.stringify(safeBrain, null, 2);
 }
 
 export function importBrainJSON(jsonText) {
@@ -434,9 +438,8 @@ export async function fetchLiveWeather(text, brain) {
 // Song / Music / YouTube Search Engine
 // ----------------------------------------------------------------------------
 export async function searchPlayableMusic(songQuery) {
-  const cleanQuery = songQuery
-    .replace(/এই গানটা|গানটা|গানটি|গান|চালু কর|চালু করো|বাজাও|প্লে করো|প্লে কর|শোনাও|play|song|music/gi, "")
-    .trim() || "Bangla Hit Song";
+  const cleanQuery = String(songQuery || "").trim();
+  if (!cleanQuery) throw new Error("A search query is required");
 
   // Try Piped public API to get a direct embeddable YouTube videoId without API key
   const pipedInstances = [
@@ -511,25 +514,24 @@ async function searchWikipediaSummary(query, lang = "bn") {
 
 export async function askSmartAI(userPrompt, brain, conversationHistory = []) {
   const memorySummary = brain.memories.slice(0, 8).map((m) => `- ${m.fact}`).join("\n");
-  const systemPrompt = `তুমি "${brain.assistantName}", ব্যবহারকারী "${brain.ownerName}"-এর নিজস্ব বুদ্ধিমান বাংলা পার্সোনাল এআই অ্যাসিস্ট্যান্ট (Jarvis-এর মতো)। সবসময় খুব আন্তরিক, সংক্ষিপ্ত, স্মার্ট ও প্রাকৃতিক বাংলায় উত্তর দেবে।
+  const systemPrompt = `তুমি "${brain.assistantName}", ব্যবহারকারী "${brain.ownerName}"-এর নিজস্ব বুদ্ধিমান বাংলা পার্সোনাল এআই অ্যাসিস্ট্যান্ট (Jarvis-এর মতো)। ব্যবহারকারী যে ভাষায় বলবে, সেই ভাষায় আন্তরিক ও সংক্ষিপ্তভাবে উত্তর দেবে।
 ব্যবহারকারী সম্পর্কে তোমার ব্রেনে থাকা তথ্য:
 ${memorySummary || "এখনো বিশেষ তথ্য নেই।"}`;
 
-  // 1. Optional Gemini API if user provided key
+  // Explicitly choosing Gemini never silently sends the prompt elsewhere.
+  if (brain.provider === "gemini" && !brain.geminiKey) {
+    return { text: "Gemini চালাতে অ্যাপের সেটিংসে আপনার নিজস্ব API key দিন। কী কারও সঙ্গে শেয়ার করবেন না।", source: "Gemini AI" };
+  }
   if (brain.geminiKey && (brain.provider === "auto" || brain.provider === "gemini")) {
     try {
       const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(brain.geminiKey)}`,
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", "x-goog-api-key": brain.geminiKey },
+          signal: AbortSignal.timeout(20000),
           body: JSON.stringify({
-            contents: [
-              {
-                role: "user",
-                parts: [{ text: `${systemPrompt}\n\nপ্রশ্ন: ${userPrompt}` }]
-              }
-            ]
+            contents: [{ role: "user", parts: [{ text: `${systemPrompt}\n\nপ্রশ্ন: ${userPrompt}` }] }]
           })
         }
       );
@@ -539,8 +541,9 @@ ${memorySummary || "এখনো বিশেষ তথ্য নেই।"}`;
         if (txt) return { text: txt.trim(), source: "Gemini AI" };
       }
     } catch {
-      // Fallback below
+      // Show a provider-specific error instead of forwarding the prompt elsewhere.
     }
+    return { text: "Gemini থেকে উত্তর পাওয়া যায়নি। ইন্টারনেট, API key ও Gemini অ্যাক্সেস পরীক্ষা করুন।", source: "Gemini AI" };
   }
 
   // 2. Optional Groq API if user provided key
