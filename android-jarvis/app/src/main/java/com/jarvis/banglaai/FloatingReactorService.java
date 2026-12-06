@@ -29,6 +29,7 @@ import android.widget.TextView;
 
 public class FloatingReactorService extends Service {
 
+    public static final String ACTION_START_LISTENING = "com.jarvis.banglaai.START_LISTENING";
     private WindowManager windowManager;
     private FrameLayout bubbleContainer;
     private ValueAnimator bobAnimator;
@@ -153,6 +154,14 @@ public class FloatingReactorService extends Service {
         if (coreText != null) { coreText.setText("⚡"); coreText.setScaleX(1f); coreText.setScaleY(1f); }
         if (bobAnimator != null) bobAnimator.cancel();
         if (discard) MainActivity.voiceSessionEnded();
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null && ACTION_START_LISTENING.equals(intent.getAction()) && instance == this) {
+            beginListening();
+        }
+        return START_NOT_STICKY;
     }
 
     @Override

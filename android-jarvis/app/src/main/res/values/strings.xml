@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">জারভিস AI</string>
-    <string name="accessibility_desc">জারভিস এআই ভয়েস কমান্ড পেলে হোয়াটসঅ্যাপে আপনার বলা মেসেজ স্বয়ংক্রিয়ভাবে সেন্ড করতে সাহায্য করে।</string>
+    <string name="accessibility_desc">অনুমতি দিলে জারভিস দৃশ্যমান অ্যাপের বিষয়বস্তু ও আপনার টাইপ করা তথ্য পড়তে এবং আপনার নির্দেশে কাজ করতে পারে। YouTube সার্চের প্রথম ফল বাছাই ও WhatsApp পাঠাতে এটি ব্যবহার হয়।</string>
 </resources>

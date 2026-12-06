@@ -16,7 +16,7 @@ import {
   searchPlayableMusic,
   askSmartAI
 } from "./assistant-brain.js";
-import { createVoiceSession, extractYouTubeQuery } from "./voice-session.js";
+import { createVoiceSession, extractYouTubeQuery, isFirstYouTubeResultRequest } from "./voice-session.js";
 
 // ============================================================================
 // MAIN ASSISTANT CONTROLLER (Voice + Actions + Native Android Bridge + UI)
@@ -68,6 +68,13 @@ const APP_TARGETS = [
     webUrl: "https://www.messenger.com",
     pkg: "com.facebook.orca",
     icon: "⚡"
+  },
+  {
+    keywords: ["mx player", "mx প্লেয়ার", "এমএক্স প্লেয়ার", "ম্যাক্স প্লেয়ার"],
+    name: "MX Player",
+    webUrl: "https://play.google.com/store/apps/details?id=com.mxtech.videoplayer.ad",
+    pkg: "com.mxtech.videoplayer.ad",
+    icon: "🎞️"
   },
   {
     keywords: ["chrome", "ব্রাউজার", "গুগল", "google"],
@@ -788,6 +795,20 @@ export async function handleUserCommand(rawInput) {
 
   const lower = text.toLowerCase();
 
+  // An explicitly requested first result is only attempted in YouTube search.
+  if (isFirstYouTubeResultRequest(text) && hasAndroidBridge() && typeof window.JarvisAndroid.playFirstVisibleYouTube === "function") {
+    window.JarvisAndroid.playFirstVisibleYouTube();
+    appendBotMessage("YouTube-এর সার্চ ফলাফলে প্রথম ভিডিও খোলার চেষ্টা করছি। Accessibility চালু থাকতে হবে; স্ক্রিন চেনা না গেলে নিজে নির্বাচন করুন।");
+    return;
+  }
+
+  if ((/mx|এমএক্স|ম্যাক্স/i.test(text)) && /ফোল্ডার|folder/i.test(text)) {
+    const reply = "MX Player-এর ফোল্ডার স্বয়ংক্রিয়ভাবে খোলার কাজটি এখনো সমর্থিত নয়। ফোল্ডারটি নিজে খুলুন।";
+    appendBotMessage(reply);
+    speakBangla(reply);
+    return;
+  }
+
   // 0A. Command to START watching user's screen actions
   if (
     (lower.includes("স্ক্রিনে") || lower.includes("দেখে") || lower.includes("কী করছি") || lower.includes("কি করছি")) &&
@@ -940,7 +961,7 @@ export async function handleUserCommand(rawInput) {
     }
     const reply = song.videoId
       ? `প্রথম পাওয়া ভিডিও **${song.title}** YouTube-এ খোলার চেষ্টা করছি।`
-      : `**${song.query}**-এর প্রথম ভিডিও পাওয়া যায়নি। সার্চ ফলাফল খুলছি; সেখান থেকে ভিডিও বেছে নিন।`;
+      : `**${song.query}**-এর সার্চ ফলাফল খুলছি। Accessibility চালু থাকলে প্রথম ভিডিও খোলার চেষ্টা করব; না পারলে নিজে নির্বাচন করুন।`;
     const card = `<div class="action-card"><div class="action-card-title">🎵 ${escapeHtml(song.query)}</div><div class="action-btn-row"><a class="act-btn youtube" href="${safeUrl}" target="_blank" rel="noopener">▶️ YouTube-এ খুলুন</a></div></div>`;
     appendBotMessage(reply, card, "মিউজিক ও ইউটিউব ইঞ্জিন");
     return;
@@ -1308,6 +1329,13 @@ function bindEvents() {
         "বস, ওয়েব ব্রাউজারের ভেতরে ডানপাশের নীল রিয়্যাক্টর সিম্বলটি এখনি আঙুল দিয়ে পুরো স্ক্রিনে উপরে-নিচে সরাতে পারবেন! আর ফোনের হোমস্ক্রিন ও অন্য সব অ্যাপের উপরে ভাসাতে **📱 Android APK** ট্যাব থেকে APK ইনস্টল করে নিন।"
       );
       document.querySelector('[data-tab-target="panelChat"]')?.click();
+    }
+  });
+  document.getElementById("openAccessibilitySettingsBtn")?.addEventListener("click", () => {
+    if (hasAndroidBridge() && typeof window.JarvisAndroid.openAccessibilitySettings === "function") {
+      window.JarvisAndroid.openAccessibilitySettings();
+    } else {
+      appendBotMessage("এই সেটিংস শুধু Android APK-তে পাওয়া যাবে।");
     }
   });
   // Tabs

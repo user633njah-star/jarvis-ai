@@ -2,6 +2,7 @@ package com.jarvis.banglaai;
 
 import android.Manifest;
 import android.app.SearchManager;
+import androidx.appcompat.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
@@ -38,6 +39,7 @@ public class MainActivity extends AppCompatActivity {
 
     private WebView webView;
     private TextToSpeech tts;
+    private boolean listenAfterOverlayPermission;
 
 
     public static boolean isVoiceReady() {
@@ -160,9 +162,34 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void startVoicePromptNow() {
-        if (!FloatingReactorService.startListening()) {
-            Toast.makeText(this, "আগে ফ্লোটিং রিয়্যাক্টর চালু করুন এবং ওভারলে অনুমতি দিন", Toast.LENGTH_LONG).show();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+            requestOverlayPermission(true);
+            return;
         }
+        if (!FloatingReactorService.startListening()) {
+            Intent service = new Intent(this, FloatingReactorService.class);
+            service.setAction(FloatingReactorService.ACTION_START_LISTENING);
+            startService(service);
+        }
+    }
+
+    private void requestOverlayPermission(boolean startListening) {
+        listenAfterOverlayPermission = startListening;
+        new AlertDialog.Builder(this)
+            .setTitle("ভাসমান রিয়্যাক্টর")
+            .setMessage("অন্য অ্যাপের উপরে রিয়্যাক্টর দেখাতে পরের সেটিংসে জারভিসের জন্য Draw over other apps চালু করুন।")
+            .setNegativeButton("পরে", (dialog, which) -> listenAfterOverlayPermission = false)
+            .setPositiveButton("সেটিংস খুলুন", (dialog, which) -> {
+                try {
+                    Intent intent = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()));
+                    startActivityForResult(intent, REQ_OVERLAY_PERM);
+                } catch (Exception e) {
+                    listenAfterOverlayPermission = false;
+                    Toast.makeText(this, "অ্যাপ সেটিংস থেকে Draw over other apps চালু করুন", Toast.LENGTH_LONG).show();
+                }
+            })
+            .setOnCancelListener(dialog -> listenAfterOverlayPermission = false)
+            .show();
     }
 
     public class JarvisNativeBridge {
@@ -201,9 +228,14 @@ public class MainActivity extends AppCompatActivity {
                     intent.putExtra(SearchManager.QUERY, query);
                 }
                 intent.setPackage("com.google.android.youtube");
+                boolean needsFirstResult = videoId == null || !videoId.matches("[A-Za-z0-9_-]{11}");
+                if (needsFirstResult && !JarvisAccessibilityService.playFirstYouTubeResult(query)) {
+                    Toast.makeText(MainActivity.this, "প্রথম ভিডিও বাছতে Accessibility চালু করুন অথবা নিজে বেছে নিন", Toast.LENGTH_LONG).show();
+                }
                 try {
                     startActivity(intent);
                 } catch (Exception ex) {
+                    JarvisAccessibilityService.cancelYouTubeAction();
                     Uri fallback = Uri.parse("https://www.youtube.com/results").buildUpon()
                         .appendQueryParameter("search_query", query).build();
                     try { startActivity(new Intent(Intent.ACTION_VIEW, fallback)); }
@@ -215,14 +247,27 @@ public class MainActivity extends AppCompatActivity {
         }
 
         @JavascriptInterface
+        public void playFirstVisibleYouTube() {
+            runOnUiThread(() -> {
+                if (!JarvisAccessibilityService.playFirstYouTubeResult("")) {
+                    Toast.makeText(MainActivity.this, "প্রথম ভিডিও বাছতে আগে জারভিস Accessibility চালু করুন", Toast.LENGTH_LONG).show();
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void openAccessibilitySettings() {
+            runOnUiThread(() -> {
+                try { startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); }
+                catch (Exception e) { Toast.makeText(MainActivity.this, "ফোনের Accessibility সেটিংস খুলুন", Toast.LENGTH_LONG).show(); }
+            });
+        }
+
+        @JavascriptInterface
         public void enableFloatingOverlay() {
             runOnUiThread(() -> {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(MainActivity.this)) {
-                    Intent perm = new Intent(
-                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        Uri.parse("package:" + getPackageName())
-                    );
-                    startActivityForResult(perm, REQ_OVERLAY_PERM);
+                    requestOverlayPermission(false);
                 } else {
                     startService(new Intent(MainActivity.this, FloatingReactorService.class));
                 }
@@ -311,8 +356,13 @@ public class MainActivity extends AppCompatActivity {
             }
         } else if (requestCode == REQ_OVERLAY_PERM) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)) {
-                startService(new Intent(this, FloatingReactorService.class));
+                Intent service = new Intent(this, FloatingReactorService.class);
+                if (listenAfterOverlayPermission) service.setAction(FloatingReactorService.ACTION_START_LISTENING);
+                startService(service);
+            } else {
+                Toast.makeText(this, "ওভারলে অনুমতি দেওয়া হয়নি", Toast.LENGTH_SHORT).show();
             }
+            listenAfterOverlayPermission = false;
         }
     }
 

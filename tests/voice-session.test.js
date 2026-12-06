@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createVoiceSession, extractYouTubeQuery } from '../assets/js/voice-session.js';
+import { createVoiceSession, extractYouTubeQuery, isFirstYouTubeResultRequest } from '../assets/js/voice-session.js';
 
 test('queues voice commands until explicit approval', () => {
   const session = createVoiceSession();
@@ -27,4 +27,22 @@ test('extract artist or category without treating command words as search terms'
   assert.equal(extractYouTubeQuery('শংকর গান চালু করো'), 'শংকর');
   assert.equal(extractYouTubeQuery('play arijit singh song'), 'arijit singh');
   assert.equal(extractYouTubeQuery('ইউটিউবে একটি গান চালু করো'), '');
+});
+
+
+test('wake phrase works inside an active listening session without authorizing actions', () => {
+  const session = createVoiceSession();
+  assert.deepEqual(session.accept('হে জারভিস'), { type: 'ready' });
+  assert.deepEqual(session.accept('হে জারভিস ইউটিউব খোলো'), { type: 'queued', count: 1 });
+  assert.deepEqual(session.accept('এই কাজগুলো করো').commands, ['ইউটিউব খোলো']);
+});
+
+
+test('first video screen action requires an explicit play request', () => {
+  assert.equal(isFirstYouTubeResultRequest('প্রথম গানটি প্লে করো'), true);
+  assert.equal(isFirstYouTubeResultRequest('প্রথম ভিডিওটি চালু করো'), true);
+  assert.equal(isFirstYouTubeResultRequest('প্রথম ফোল্ডার খোলো'), false);
+  assert.equal(isFirstYouTubeResultRequest('রোমান্টিক গান চালু করো'), false);
+  assert.equal(isFirstYouTubeResultRequest('ইউটিউবে নোরা ফাতেহির প্রথম গান চালু করো'), false);
+  assert.equal(isFirstYouTubeResultRequest('স্ক্রিনে থাকা প্রথম ভিডিওটি চালু করো'), true);
 });

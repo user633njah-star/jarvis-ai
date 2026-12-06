@@ -1,11 +1,111 @@
 package com.jarvis.banglaai;
 
 import android.accessibilityservice.AccessibilityService;
+import android.graphics.Rect;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.widget.Toast;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.Locale;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import java.util.List;
 
 public class JarvisAccessibilityService extends AccessibilityService {
+
+    private static JarvisAccessibilityService connected;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private String youtubeQuery;
+    private long youtubeDeadline;
+    private long youtubeRequestId;
+
+    @Override
+    protected void onServiceConnected() {
+        super.onServiceConnected();
+        connected = this;
+    }
+
+    /** Only arms a short-lived, user-requested action for YouTube search results. */
+    public static boolean playFirstYouTubeResult(String query) {
+        if (connected == null) return false;
+        connected.armYouTubeSearch(query);
+        return true;
+    }
+
+    public static void cancelYouTubeAction() {
+        if (connected != null) connected.youtubeRequestId++;
+    }
+
+    private void armYouTubeSearch(String query) {
+        youtubeQuery = query == null ? "" : query.trim();
+        youtubeDeadline = SystemClock.uptimeMillis() + 15000;
+        long id = ++youtubeRequestId;
+        handler.postDelayed(() -> tryYouTubeResult(id), 700);
+    }
+
+    private void tryYouTubeResult(long id) {
+        if (id != youtubeRequestId) return;
+        if (SystemClock.uptimeMillis() >= youtubeDeadline) {
+            youtubeRequestId++;
+            Toast.makeText(this, "প্রথম ভিডিও চেনা যায়নি; YouTube থেকে নিজে নির্বাচন করুন", Toast.LENGTH_LONG).show();
+            return;
+        }
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root != null && root.getPackageName() != null && "com.google.android.youtube".contentEquals(root.getPackageName())
+                && isExpectedSearchScreen(root, youtubeQuery)) {
+            AccessibilityNodeInfo target = firstVideoTarget(root);
+            if (target != null) {
+                // One shot: clear before clicking and never repeat a failed click.
+                youtubeRequestId++;
+                if (!target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                    Toast.makeText(this, "ভিডিও খোলা যায়নি; নিজে নির্বাচন করুন", Toast.LENGTH_LONG).show();
+                }
+                return;
+            }
+        }
+        handler.postDelayed(() -> tryYouTubeResult(id), 700);
+    }
+
+    private boolean isExpectedSearchScreen(AccessibilityNodeInfo root, String expected) {
+        // Do not act on the home feed or an unrelated app. The UI must expose a
+        // YouTube search field showing the requested text (or a nonempty query for
+        // the explicit 'first video on this screen' command).
+        String[] ids = {"com.google.android.youtube:id/search_edit_text", "com.google.android.youtube:id/search_box_text"};
+        for (String id : ids) {
+            for (AccessibilityNodeInfo field : root.findAccessibilityNodeInfosByViewId(id)) {
+                CharSequence value = field.getText();
+                if (value == null || value.toString().trim().isEmpty()) continue;
+                if (expected.isEmpty() || value.toString().trim().equalsIgnoreCase(expected)) return true;
+            }
+        }
+        return false;
+    }
+
+    private AccessibilityNodeInfo firstVideoTarget(AccessibilityNodeInfo root) {
+        ArrayList<AccessibilityNodeInfo> titles = new ArrayList<>(root.findAccessibilityNodeInfosByViewId("com.google.android.youtube:id/video_title"));
+        titles.removeIf(node -> !node.isVisibleToUser());
+        titles.sort(Comparator.comparingInt(node -> { Rect bounds = new Rect(); node.getBoundsInScreen(bounds); return bounds.top; }));
+        for (AccessibilityNodeInfo title : titles) {
+            AccessibilityNodeInfo node = title;
+            for (int depth = 0; node != null && depth < 5; depth++, node = node.getParent()) {
+                if (node.isClickable() && node.isEnabled() && !containsAdMarker(node, 0)) return node;
+            }
+        }
+        return null;
+    }
+
+    private boolean containsAdMarker(AccessibilityNodeInfo node, int depth) {
+        if (node == null || depth > 5) return false;
+        String text = ((node.getText() == null ? "" : node.getText().toString()) + " " +
+                (node.getContentDescription() == null ? "" : node.getContentDescription().toString())).toLowerCase(Locale.ROOT);
+        if (text.contains("sponsored") || text.contains("বিজ্ঞাপন") || text.matches(".*\\bad\\b.*")) return true;
+        for (int i = 0; i < node.getChildCount(); i++) {
+            if (containsAdMarker(node.getChild(i), depth + 1)) return true;
+        }
+        return false;
+    }
 
     public static volatile boolean pendingWhatsAppAutoSend = false;
     public static volatile boolean watchingUserScreen = false;
@@ -62,5 +162,13 @@ public class JarvisAccessibilityService extends AccessibilityService {
     @Override
     public void onInterrupt() {
         pendingWhatsAppAutoSend = false;
+        youtubeRequestId++;
+    }
+
+    @Override
+    public void onDestroy() {
+        youtubeRequestId++;
+        if (connected == this) connected = null;
+        super.onDestroy();
     }
 }
