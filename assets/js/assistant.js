@@ -16,7 +16,7 @@ import {
   searchPlayableMusic,
   askSmartAI
 } from "./assistant-brain.js";
-import { createVoiceSession, extractYouTubeQuery, getVisibleYouTubePosition } from "./voice-session.js";
+import { createVoiceSession, extractYouTubeQuery, getVisibleYouTubePosition, isScreenReadRequest } from "./voice-session.js";
 
 // ============================================================================
 // MAIN ASSISTANT CONTROLLER (Voice + Actions + Native Android Bridge + UI)
@@ -50,7 +50,7 @@ const APP_TARGETS = [
     icon: "💬"
   },
   {
-    keywords: ["youtube", "ইউটিউব", "ইউটিউবে"],
+    keywords: ["youtube", "ইউটিউব", "ইউটিউবে", "यूट्यूब"],
     name: "YouTube",
     webUrl: "https://m.youtube.com",
     pkg: "com.google.android.youtube",
@@ -147,6 +147,7 @@ const els = {
   cfgAssistantName: document.getElementById("cfgAssistantName"),
   cfgOwnerName: document.getElementById("cfgOwnerName"),
   cfgCity: document.getElementById("cfgCity"),
+  cfgRecognitionLanguage: document.getElementById("cfgRecognitionLanguage"),
   cfgProvider: document.getElementById("cfgProvider"),
   cfgGeminiKey: document.getElementById("cfgGeminiKey"),
   cfgGroqKey: document.getElementById("cfgGroqKey"),
@@ -247,7 +248,7 @@ function initSpeechRecognition() {
   if (!SR) return null;
 
   const rec = new SR();
-  rec.lang = "bn-BD";
+  rec.lang = brain.recognitionLanguage || "bn-BD";
   rec.interimResults = true;
   rec.continuous = false;
 
@@ -368,6 +369,9 @@ window.onAndroidVoiceResult = async function (spokenText) {
     window.JarvisAndroid?.stopVoiceRecognition();
     appendBotMessage("শোনা বন্ধ করেছি।");
   } else if (result.type === "execute") {
+    // Stop the microphone after one instruction; the next tap starts a fresh session.
+    voiceSession.clear();
+    window.JarvisAndroid?.stopVoiceRecognition();
     for (const command of result.commands) await handleUserCommand(command);
   }
 };
@@ -516,8 +520,8 @@ function parseWhatsAppIntent(text) {
 function parseMusicIntent(text) {
   const lower = text.toLowerCase();
   const isSongCmd =
-    ((lower.includes("গান") || lower.includes("গজল") || lower.includes("নাশিদ") || lower.includes("মিউজিক") || lower.includes("ভিডিও") || lower.includes("video") || lower.includes("song") || lower.includes("music")) &&
-      (lower.includes("চালু") || lower.includes("চালাও") || lower.includes("লাগাও") || lower.includes("বাজাও") || lower.includes("প্লে") || lower.includes("শোনাও") || lower.includes("play") || lower.includes("দাও"))) ||
+    ((lower.includes("গান") || lower.includes("গজল") || lower.includes("নাশিদ") || lower.includes("মিউজিক") || lower.includes("ভিডিও") || lower.includes("गाना") || lower.includes("गीत") || lower.includes("वीडियो") || lower.includes("video") || lower.includes("song") || lower.includes("music")) &&
+      (lower.includes("চালু") || lower.includes("চালাও") || lower.includes("লাগাও") || lower.includes("বাজাও") || lower.includes("প্লে") || lower.includes("শোনাও") || lower.includes("चलाओ") || lower.includes("बजाओ") || lower.includes("play") || lower.includes("দাও"))) ||
     lower.startsWith("play ");
 
   if (!isSongCmd) return null;
@@ -549,6 +553,8 @@ function parseOpenAppIntent(text) {
     lower.includes("ওপেন") ||
     lower.includes("চালু কর") ||
     lower.includes("চালু করো") ||
+    lower.includes("खोलो") ||
+    lower.includes("खोल") ||
     lower.includes("open ");
 
   if (!hasOpenWord) return null;
@@ -789,6 +795,13 @@ export async function handleUserCommand(rawInput) {
 
   const lower = text.toLowerCase();
 
+  // Read only on explicit request, locally through the Android accessibility service.
+  if (isScreenReadRequest(text) && hasAndroidBridge() && typeof window.JarvisAndroid.readCurrentScreen === "function") {
+    appendBotMessage("দৃশ্যমান লেখা পড়ার চেষ্টা করছি; গোপন ইনপুট ক্ষেত্র বাদ দেওয়া হবে।");
+    window.JarvisAndroid.readCurrentScreen();
+    return;
+  }
+
   // Explicitly selected first/second video, only on the visible YouTube screen.
   const videoPosition = getVisibleYouTubePosition(text);
   if (videoPosition && hasAndroidBridge() && typeof window.JarvisAndroid.playVisibleYouTubeResult === "function") {
@@ -969,7 +982,7 @@ export async function handleUserCommand(rawInput) {
     }
     setReactorMode("thinking", "গান খুঁজছি...");
     lastYouTubeQuery = query;
-    const searchQuery = /ভিডিও|video/i.test(text) ? query : `${query} গান`;
+    const searchQuery = /ভিডিও|वीडियो|video/i.test(text) ? query : `${query} গান`;
     const song = await searchPlayableMusic(searchQuery);
     const safeUrl = escapeHtml(song.ytUrl);
     if (hasAndroidBridge() && typeof window.JarvisAndroid.openYouTubeResult === "function") {
@@ -1114,8 +1127,8 @@ function refreshBrainUI() {
     els.voiceToggleBtn.classList.toggle("active", brain.voiceEnabled);
   }
   if (els.wakeWordBtn) {
-    els.wakeWordBtn.textContent = brain.wakeWordEnabled ? "👂 শুনছে..." : "👂 অটো-লিসেন";
-    els.wakeWordBtn.classList.toggle("active", !!brain.wakeWordEnabled);
+    els.wakeWordBtn.textContent = hasAndroidBridge() ? "👂 ট্যাপ করে শুনুন" : (brain.wakeWordEnabled ? "👂 শুনছে..." : "👂 অটো-লিসেন");
+    els.wakeWordBtn.classList.toggle("active", !hasAndroidBridge() && !!brain.wakeWordEnabled);
   }
 
   // Render Learned Screen Macros
@@ -1179,9 +1192,10 @@ function refreshBrainUI() {
   }
 
   // Populate settings inputs
-  if (els.cfgAssistantName) els.cfgAssistantName.value = brain.assistantName || "জারভিস";
+  if (els.cfgAssistantName) els.cfgAssistantName.value = brain.assistantName || "নিও";
   if (els.cfgOwnerName) els.cfgOwnerName.value = brain.ownerName || "বস";
   if (els.cfgCity) els.cfgCity.value = brain.defaultCity || "Dhaka";
+  if (els.cfgRecognitionLanguage) els.cfgRecognitionLanguage.value = brain.recognitionLanguage || "bn-BD";
   if (els.cfgProvider) els.cfgProvider.value = brain.provider || "auto";
   if (els.cfgGeminiKey) els.cfgGeminiKey.value = brain.geminiKey || "";
   if (els.cfgGroqKey) els.cfgGroqKey.value = brain.groqKey || "";
@@ -1265,6 +1279,7 @@ function bindEvents() {
 
   // Wake Word Continuous Listen Toggle ("জারভিস" / "হে জারভিস")
   els.wakeWordBtn?.addEventListener("click", () => {
+    if (hasAndroidBridge()) { toggleVoiceListening(); return; }
     brain.wakeWordEnabled = !brain.wakeWordEnabled;
     saveBrain(brain);
     refreshBrainUI();
@@ -1499,9 +1514,12 @@ function bindEvents() {
 
   // Save Settings
   els.saveSettingsBtn?.addEventListener("click", () => {
-    brain.assistantName = els.cfgAssistantName.value.trim() || "জারভিস";
+    brain.assistantName = els.cfgAssistantName.value.trim() || "নিও";
     brain.ownerName = els.cfgOwnerName.value.trim() || "বস";
     brain.defaultCity = els.cfgCity.value.trim() || "Dhaka";
+    brain.recognitionLanguage = els.cfgRecognitionLanguage.value || "bn-BD";
+    if (recognition) recognition.lang = brain.recognitionLanguage;
+    if (hasAndroidBridge() && typeof window.JarvisAndroid.setRecognitionLanguage === "function") window.JarvisAndroid.setRecognitionLanguage(brain.recognitionLanguage);
     brain.provider = els.cfgProvider.value || "auto";
     brain.geminiKey = els.cfgGeminiKey.value.trim();
     brain.groqKey = els.cfgGroqKey.value.trim();
@@ -1532,6 +1550,7 @@ window.onNativeOverlayChanged = (visible) => {
 };
 
 function bootAssistant() {
+  if (hasAndroidBridge() && typeof window.JarvisAndroid.setRecognitionLanguage === "function") window.JarvisAndroid.setRecognitionLanguage(brain.recognitionLanguage || "bn-BD");
   if (hasAndroidBridge() && typeof window.JarvisAndroid.isOverlayVisible === "function") {
     window.onNativeOverlayChanged(window.JarvisAndroid.isOverlayVisible());
   }

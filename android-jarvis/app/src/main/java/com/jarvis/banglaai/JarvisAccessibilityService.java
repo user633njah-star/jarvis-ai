@@ -9,6 +9,7 @@ import android.widget.Toast;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Locale;
+import java.util.LinkedHashSet;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import java.util.List;
@@ -129,6 +130,52 @@ public class JarvisAccessibilityService extends AccessibilityService {
             if (containsAdMarker(node.getChild(i), depth + 1)) return true;
         }
         return false;
+    }
+
+    private static class ScreenLabel {
+        final String text;
+        final Rect bounds;
+        ScreenLabel(String text, Rect bounds) { this.text = text; this.bounds = bounds; }
+    }
+
+    /** Reads only on an explicit user command. Nothing is saved or sent to an AI service. */
+    public static String readVisibleScreen() {
+        JarvisAccessibilityService service = connected;
+        if (service == null) return null;
+        AccessibilityNodeInfo root = service.getRootInActiveWindow();
+        if (root == null) return "";
+        ArrayList<ScreenLabel> labels = new ArrayList<>();
+        service.collectVisibleLabels(root, labels, new int[]{0}, 0);
+        labels.sort(Comparator.comparingInt((ScreenLabel label) -> label.bounds.top)
+            .thenComparingInt(label -> label.bounds.left));
+        LinkedHashSet<String> distinct = new LinkedHashSet<>();
+        StringBuilder result = new StringBuilder();
+        for (ScreenLabel label : labels) {
+            if (!distinct.add(label.text)) continue;
+            int available = 2500 - result.length();
+            if (available <= 2) break;
+            if (result.length() > 0) result.append(". ");
+            result.append(label.text, 0, Math.min(label.text.length(), 2500 - result.length()));
+        }
+        return result.toString();
+    }
+
+    private void collectVisibleLabels(AccessibilityNodeInfo node, ArrayList<ScreenLabel> labels, int[] visited, int depth) {
+        if (node == null || depth > 30 || visited[0]++ >= 800 || labels.size() >= 100) return;
+        if (!node.isVisibleToUser() || node.isPassword() || node.isEditable()) return;
+        CharSequence className = node.getClassName();
+        if (className != null && className.toString().contains("EditText")) return;
+        CharSequence text = node.getText();
+        if ((text == null || text.length() == 0) && node.getChildCount() == 0) text = node.getContentDescription();
+        if (text != null && text.length() > 0) {
+            String value = text.subSequence(0, Math.min(text.length(), 500)).toString().replaceAll("\\s+", " ").trim();
+            if (!value.isEmpty()) {
+                Rect bounds = new Rect();
+                node.getBoundsInScreen(bounds);
+                labels.add(new ScreenLabel(value, bounds));
+            }
+        }
+        for (int i = 0; i < node.getChildCount(); i++) collectVisibleLabels(node.getChild(i), labels, visited, depth + 1);
     }
 
     public static volatile boolean pendingWhatsAppAutoSend = false;

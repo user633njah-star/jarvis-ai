@@ -5,12 +5,13 @@
 const BRAIN_STORAGE_KEY = "jarvis_neural_brain_v1";
 
 const DEFAULT_BRAIN = {
-  assistantName: "জারভিস",
+  assistantName: "নিও",
   ownerName: "বস",
   defaultCity: "Dhaka",
   xp: 20,
   totalInteractions: 0,
   voiceEnabled: true,
+  recognitionLanguage: "bn-BD",
   provider: "auto", // auto | gemini | groq | pollinations
   geminiKey: "",
   groqKey: "",
@@ -55,6 +56,7 @@ export function loadBrain() {
     return {
       ...structuredClone(DEFAULT_BRAIN),
       ...parsed,
+      assistantName: parsed.assistantName === "জারভিস" ? "নিও" : (parsed.assistantName || "নিও"),
       contacts: Array.isArray(parsed.contacts) ? parsed.contacts : structuredClone(DEFAULT_BRAIN.contacts),
       memories: Array.isArray(parsed.memories) ? parsed.memories : structuredClone(DEFAULT_BRAIN.memories),
       customSkills: Array.isArray(parsed.customSkills) ? parsed.customSkills : structuredClone(DEFAULT_BRAIN.customSkills),
@@ -512,7 +514,7 @@ async function searchWikipediaSummary(query, lang = "bn") {
 
 export async function askSmartAI(userPrompt, brain, conversationHistory = []) {
   const memorySummary = brain.memories.slice(0, 8).map((m) => `- ${m.fact}`).join("\n");
-  const systemPrompt = `তুমি "${brain.assistantName}", ব্যবহারকারী "${brain.ownerName}"-এর নিজস্ব বুদ্ধিমান বাংলা পার্সোনাল এআই অ্যাসিস্ট্যান্ট (Jarvis-এর মতো)। সবসময় খুব আন্তরিক, সংক্ষিপ্ত, স্মার্ট ও প্রাকৃতিক বাংলায় উত্তর দেবে।
+  const systemPrompt = `তুমি "${brain.assistantName}", ব্যবহারকারী "${brain.ownerName}"-এর নিজস্ব বুদ্ধিমান বাংলা পার্সোনাল এআই অ্যাসিস্ট্যান্ট (Jarvis-এর মতো)। ব্যবহারকারী যে ভাষায় বলবে, সেই ভাষায় আন্তরিক ও সংক্ষিপ্তভাবে উত্তর দেবে।
 ব্যবহারকারী সম্পর্কে তোমার ব্রেনে থাকা তথ্য:
 ${memorySummary || "এখনো বিশেষ তথ্য নেই।"}`;
 

@@ -105,7 +105,7 @@ public class MainActivity extends AppCompatActivity {
 
         tts = new TextToSpeech(this, status -> {
             if (status == TextToSpeech.SUCCESS) {
-                int res = tts.setLanguage(new Locale("bn", "BD"));
+                int res = tts.setLanguage(Locale.forLanguageTag(FloatingReactorService.getRecognitionLanguage()));
                 if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
                     tts.setLanguage(new Locale("bn", "IN"));
                 }
@@ -221,6 +221,33 @@ public class MainActivity extends AppCompatActivity {
         @JavascriptInterface
         public boolean isOverlayVisible() {
             return FloatingReactorService.isOverlayVisible();
+        }
+
+        @JavascriptInterface
+        public void setRecognitionLanguage(String language) {
+            FloatingReactorService.setRecognitionLanguage(language);
+            runOnUiThread(() -> {
+                if (tts != null) tts.setLanguage(Locale.forLanguageTag(FloatingReactorService.getRecognitionLanguage()));
+            });
+        }
+
+        @JavascriptInterface
+        public void readCurrentScreen() {
+            runOnUiThread(() -> {
+                String text = JarvisAccessibilityService.readVisibleScreen();
+                if (text == null) {
+                    text = "স্ক্রিন পড়তে আগে অ্যাক্সেসিবিলিটি সেটিংসে নিও চালু করুন।";
+                } else if (text.trim().isEmpty()) {
+                    text = "দুঃখিত, এই স্ক্রিনে পড়ার মতো দৃশ্যমান লেখা খুঁজে পাইনি।";
+                }
+                if (tts != null) {
+                    Locale selected = Locale.forLanguageTag(FloatingReactorService.getRecognitionLanguage());
+                    tts.setLanguage(selected);
+                    tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "screen_read");
+                } else {
+                    Toast.makeText(MainActivity.this, "ফোনে টেক্সট টু স্পিচ চালু করুন", Toast.LENGTH_LONG).show();
+                }
+            });
         }
 
         @JavascriptInterface

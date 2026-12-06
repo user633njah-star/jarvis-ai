@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createVoiceSession, extractYouTubeQuery, isFirstYouTubeResultRequest, getVisibleYouTubePosition } from '../assets/js/voice-session.js';
+import { createVoiceSession, extractYouTubeQuery, isFirstYouTubeResultRequest, getVisibleYouTubePosition, isScreenReadRequest } from '../assets/js/voice-session.js';
 
 test('tap accepts the first command without a list or extra approval', () => {
   const session = createVoiceSession();
@@ -37,6 +37,7 @@ test('extract artist or category without treating command words as search terms'
   assert.equal(extractYouTubeQuery('নোরা ফাতির গান প্লে করো'), 'নোরা ফাতির');
   assert.equal(extractYouTubeQuery('ইউটিউব ওপেন করে রোমান্টিক গান চালু করো'), 'রোমান্টিক');
   assert.equal(extractYouTubeQuery('শংকর গান চালু করো'), 'শংকর');
+  assert.equal(extractYouTubeQuery('यूट्यूब नोरा गाना चलाओ'), 'नोरा');
   assert.equal(extractYouTubeQuery('play arijit singh song'), 'arijit singh');
   assert.equal(extractYouTubeQuery('ইউটিউবে একটি গান চালু করো'), '');
 });
@@ -55,6 +56,26 @@ test('explicit visible second video command is resolved without guessing a searc
   assert.equal(getVisibleYouTubePosition('স্ক্রিনে থাকা দুই নাম্বার গানটি প্লে করো'), 2);
   assert.equal(getVisibleYouTubePosition('দ্বিতীয় ভিডিওটি চালু করো'), 2);
   assert.equal(getVisibleYouTubePosition('স্ক্রিনে থাকা ২ নম্বর ভিডিও প্লে করো'), 2);
+  assert.equal(getVisibleYouTubePosition('play second video on screen'), 2);
+  assert.equal(getVisibleYouTubePosition('स्क्रीन पर दूसरी वीडियो चलाओ'), 2);
   assert.equal(getVisibleYouTubePosition('নোরা ফাতেহির দ্বিতীয় গান চালু করো'), 0);
   assert.equal(getVisibleYouTubePosition('স্ক্রিনে তিন নাম্বার ভিডিও প্লে করো'), 0);
+});
+
+
+test('Neo is recognized during an active session with or without a prefix', () => {
+  const session = createVoiceSession();
+  assert.deepEqual(session.accept('হে নিও'), { type: 'wake' });
+  assert.deepEqual(session.accept('ইউটিউব ওপেন করো'), { type: 'execute', commands: ['ইউটিউব ওপেন করো'] });
+  session.clear();
+  assert.deepEqual(session.accept('নিও আমার ইউটিউব ওপেন করো'), { type: 'execute', commands: ['আমার ইউটিউব ওপেন করো'] });
+  session.clear();
+  assert.deepEqual(session.accept('Hey Neo'), { type: 'wake' });
+});
+
+test('screen read is an explicit instruction, not a generic screen command', () => {
+  assert.equal(isScreenReadRequest('আমার স্ক্রিনে যে লেখাটা আছে আমাকে পড়ে শোনাও'), true);
+  assert.equal(isScreenReadRequest('read the screen'), true);
+  assert.equal(isScreenReadRequest('स्क्रीन पढ़ो'), true);
+  assert.equal(isScreenReadRequest('স্ক্রিনের দুই নম্বর গান প্লে করো'), false);
 });

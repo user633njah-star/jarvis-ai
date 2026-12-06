@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
-  <title>জারভিস এআই (Jarvis AI) — আপনার নিজস্ব স্বয়ংসম্পূর্ণ বাংলা অ্যাসিস্ট্যান্ট</title>
+  <title>নিও AI — আপনার ব্যক্তিগত অ্যাসিস্ট্যান্ট</title>
   <meta name="theme-color" content="#040814" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -36,7 +36,7 @@
         <div class="brand-orb-mini" aria-hidden="true"></div>
         <div>
           <h1 class="brand-title">
-            <span id="assistantTitle">জারভিস AI</span>
+            <span id="assistantTitle">নিও AI</span>
             <span class="level-pill" id="levelBadge">Lv.১</span>
           </h1>
           <p class="brand-sub" id="stageSub">নিউরাল সেলফ-লার্নিং কোর • সক্রিয়</p>
@@ -44,7 +44,7 @@
       </div>
 
       <div class="header-actions">
-        <button class="icon-btn" id="wakeWordBtn" title="'জারভিস' বা 'হে জারভিস' ডাকলেই অটো শুনবে">
+        <button class="icon-btn" id="wakeWordBtn" title="ভয়েস শোনার জন্য ট্যাপ করুন">
           👂 অটো-লিসেন
         </button>
         <button class="icon-btn" id="installPwaBtn" style="display:none;" title="ফোনে অ্যাপ হিসেবে ইনস্টল করুন">
@@ -226,7 +226,7 @@
           ওয়েব ব্রাউজারে থাকাকালীন ডানপাশের নীল রিয়্যাক্টর সিম্বলটি পুরো পেজের উপরে ভাসে ও উঠানামা করে। আর আপনি যখন অন্য অ্যাপের (যেমন WhatsApp, Facebook, YouTube বা ফোনের হোমস্ক্রিন) উপরেও এই ভাসমান রিয়্যাক্টরটি রাখতে চান ও ফোনের স্ক্রিনের কাজ শেখাতে চান, তার জন্য আমাদের <strong>Android APK</strong>-তে যুক্ত করা হয়েছে:
         </p>
         <ul style="margin:6px 0 12px;padding-left:18px;color:#bae6fd;font-size:0.88rem;line-height:1.75;">
-          <li><strong>ফ্লোটিং রিয়্যাক্টর:</strong> ওভারলে ও মাইক্রোফোন অনুমতি দিয়ে চালু করুন। রিয়্যাক্টরে ট্যাপ করে সরাসরি নির্দেশ বলুন। শোনা কথাটি আইকনের পাশে অল্প সময় দেখাবে এবং তালিকা ছাড়াই কাজ শুরু করার চেষ্টা করবে। পরের নির্দেশের আগে <strong>“হে জারভিস”</strong> বলুন। ৯০ সেকেন্ডে সেশন শেষ হবে।</li>
+          <li><strong>ফ্লোটিং রিয়্যাক্টর:</strong> ওভারলে ও মাইক্রোফোন অনুমতি দিয়ে চালু করুন। রিয়্যাক্টরে ট্যাপ করে সরাসরি নির্দেশ বলুন। শোনা কথাটি আইকনের পাশে অল্প সময় দেখাবে এবং তালিকা ছাড়াই কাজ শুরু করার চেষ্টা করবে। প্রতিটি নির্দেশের পর মাইক্রোফোন বন্ধ হয়ে স্লিপে যায়। আবার জাগাতে রিয়্যাক্টরে ট্যাপ করুন।</li>
           <li>ভয়েস শনাক্ত করতে ফোনের speech service এবং ইন্টারনেট প্রয়োজন হতে পারে। ফোনের Android ও ব্যাটারি সেটিংস অনুযায়ী অন্য অ্যাপের উপরে শোনা বা ভাসমান চিহ্ন বন্ধ হয়ে যেতে পারে; তখন জারভিস আবার খুলুন।</li>
           <li>YouTube-এ শিল্পী বা ক্যাটাগরি বললে প্রথম পাওয়া ভিডিও খোলার চেষ্টা করা হবে। Accessibility চালু থাকলে চেনা YouTube সার্চ ফলাফলে প্রথম ভিডিও বাছারও চেষ্টা করবে। স্ক্রিন চেনা না গেলে নিজে বেছে নিন।</li>
           <li>Accessibility অনুমতি দিলে জারভিস স্ক্রিনের বিষয়বস্তু ও টাইপ করা তথ্য দেখতে পারে। শুধু চাইলে নিচের বাটন দিয়ে সেটিংসে গিয়ে চালু করুন।</li>
@@ -253,13 +253,21 @@
         <h3>⚙️ অ্যাসিস্ট্যান্ট ও ভাসমান রিয়্যাক্টর সেটিংস</h3>
         <div class="form-grid">
           <label style="font-size:0.84rem;color:#bae6fd;">অ্যাসিস্ট্যান্টের নাম (ডাকনাম / Wake Word)</label>
-          <input class="input-field" id="cfgAssistantName" placeholder="জারভিস" />
+          <input class="input-field" id="cfgAssistantName" placeholder="নিও" />
 
           <label style="font-size:0.84rem;color:#bae6fd;">আপনাকে কী নামে ডাকবে?</label>
           <input class="input-field" id="cfgOwnerName" placeholder="বস" />
 
           <label style="font-size:0.84rem;color:#bae6fd;">ডিফল্ট শহর (আবহাওয়ার জন্য)</label>
           <input class="input-field" id="cfgCity" placeholder="Dhaka" />
+
+          <label style="font-size:0.84rem;color:#bae6fd;" for="cfgRecognitionLanguage">ভয়েস শোনার ভাষা</label>
+          <select class="input-field" id="cfgRecognitionLanguage">
+            <option value="bn-BD">বাংলা (বাংলাদেশ)</option>
+            <option value="en-US">English</option>
+            <option value="hi-IN">हिन्दी</option>
+          </select>
+          <p style="font-size:0.8rem;color:#cbd5e1;">একবারে একটি ভাষা বেছে নিন। ফোনের speech service-এ সেই ভাষা সমর্থিত থাকতে হবে।</p>
 
           <label style="font-size:0.84rem;color:#bae6fd;">এআই ব্রেন মোড</label>
           <select class="input-field" id="cfgProvider">

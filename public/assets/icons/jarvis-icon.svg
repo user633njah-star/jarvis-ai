@@ -1,25 +1,14 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
   <defs>
-    <radialGradient id="bg" cx="50%" cy="50%" r="60%">
-      <stop offset="0%" stop-color="#0a1f3d"/>
-      <stop offset="100%" stop-color="#040914"/>
-    </radialGradient>
-    <linearGradient id="ring" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#00f0ff"/>
-      <stop offset="50%" stop-color="#3b82f6"/>
-      <stop offset="100%" stop-color="#a855f7"/>
-    </linearGradient>
-    <radialGradient id="core" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#ffffff"/>
-      <stop offset="40%" stop-color="#00f0ff"/>
-      <stop offset="100%" stop-color="#0284c7" stop-opacity="0"/>
-    </radialGradient>
+    <radialGradient id="background"><stop stop-color="#041627"/><stop offset="1" stop-color="#030816"/></radialGradient>
+    <radialGradient id="core"><stop stop-color="#ffffff"/><stop offset="0.55" stop-color="#00e5ff"/><stop offset="1" stop-color="#0284c7"/></radialGradient>
+    <radialGradient id="halo"><stop stop-color="#00e5ff" stop-opacity="0.55"/><stop offset="1" stop-color="#00e5ff" stop-opacity="0"/></radialGradient>
   </defs>
-  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
-  <circle cx="256" cy="256" r="190" fill="none" stroke="url(#ring)" stroke-width="10" stroke-dasharray="40 18" opacity="0.85"/>
-  <circle cx="256" cy="256" r="150" fill="none" stroke="#00f0ff" stroke-width="6" stroke-dasharray="90 30" opacity="0.65"/>
-  <circle cx="256" cy="256" r="112" fill="none" stroke="#a855f7" stroke-width="8" opacity="0.8"/>
-  <circle cx="256" cy="256" r="85" fill="url(#core)"/>
-  <circle cx="256" cy="256" r="36" fill="#e0faff"/>
-  <path d="M256 44 L256 84 M256 428 L256 468 M44 256 L84 256 M428 256 L468 256" stroke="#00f0ff" stroke-width="8" stroke-linecap="round"/>
+  <circle cx="128" cy="128" r="103" fill="url(#background)" stroke="#00e5ff" stroke-width="4"/>
+  <circle cx="128" cy="128" r="114" fill="none" stroke="#00e5ff" stroke-width="3" stroke-dasharray="3 5"/>
+  <circle cx="128" cy="128" r="84" fill="none" stroke="#a855f7" stroke-width="3"/>
+  <path d="M128 44 A84 84 0 0 1 212 128" fill="none" stroke="#00e5ff" stroke-width="4"/>
+  <circle cx="128" cy="128" r="66" fill="url(#halo)"/>
+  <circle cx="128" cy="128" r="54" fill="url(#core)"/>
+  <path d="M139 91 L111 130 H128 L118 165 L151 119 H134 Z" fill="#ffd332" stroke="#ffb800" stroke-width="2" stroke-linejoin="round"/>
 </svg>

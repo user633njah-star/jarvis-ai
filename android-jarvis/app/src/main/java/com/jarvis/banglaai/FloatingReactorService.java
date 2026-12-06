@@ -51,6 +51,13 @@ public class FloatingReactorService extends Service {
     private long listenDeadline;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private static volatile FloatingReactorService instance;
+    private static volatile String recognitionLanguage = "bn-BD";
+
+    public static void setRecognitionLanguage(String language) {
+        if ("bn-BD".equals(language) || "en-US".equals(language) || "hi-IN".equals(language)) recognitionLanguage = language;
+    }
+
+    public static String getRecognitionLanguage() { return recognitionLanguage; }
 
     public static boolean isOverlayVisible() { return instance != null; }
 
@@ -193,10 +200,10 @@ public class FloatingReactorService extends Service {
                     finishListening(true);
                 }
             }, 90000);
-            coreText.setContentDescription("জারভিস শুনছে");
+            coreText.setContentDescription("নিও শুনছে");
             bobAnimator.cancel();
             coreText.setTranslationY(0f);
-            bobAnimator = ValueAnimator.ofFloat(0.8f, 1.15f);
+            bobAnimator = ValueAnimator.ofFloat(0.85f, 1.0f);
             bobAnimator.addUpdateListener(animation -> {
                 float scale = (float) animation.getAnimatedValue();
                 coreText.setScaleX(scale);
@@ -228,7 +235,7 @@ public class FloatingReactorService extends Service {
         try {
             Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
             intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "bn-BD");
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, recognitionLanguage);
             intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false);
             recognizer.startListening(intent);
         } catch (Exception ex) {
@@ -240,14 +247,16 @@ public class FloatingReactorService extends Service {
     private void finishListening(boolean discard) {
         listening = false;
         pausedForReply = false;
-        handler.removeCallbacks(hideTranscript);
-        hideTranscript.run();
+        if (discard) {
+            handler.removeCallbacks(hideTranscript);
+            hideTranscript.run();
+        }
         if (recognizer != null) {
             recognizer.cancel();
             recognizer.destroy();
             recognizer = null;
         }
-        if (coreText != null) { coreText.setContentDescription("জারভিস রিয়্যাক্টর"); coreText.setScaleX(1f); coreText.setScaleY(1f); }
+        if (coreText != null) { coreText.setContentDescription("নিও স্লিপ মোডে"); coreText.setScaleX(0.75f); coreText.setScaleY(0.75f); }
         if (bobAnimator != null) bobAnimator.cancel();
         if (discard) MainActivity.voiceSessionEnded();
     }
@@ -281,7 +290,9 @@ public class FloatingReactorService extends Service {
 
         coreText = new ImageView(this);
         coreText.setImageResource(R.drawable.floating_reactor);
-        coreText.setContentDescription("জারভিস রিয়্যাক্টর");
+        coreText.setContentDescription("নিও স্লিপ মোডে");
+        coreText.setScaleX(0.75f);
+        coreText.setScaleY(0.75f);
         coreText.setScaleType(ImageView.ScaleType.FIT_CENTER);
 
         bubbleContainer.addView(coreText, new FrameLayout.LayoutParams(sizePx, sizePx));
