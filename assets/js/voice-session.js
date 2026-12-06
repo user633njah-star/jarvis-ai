@@ -37,8 +37,18 @@ export function extractYouTubeQuery(input) {
     .filter((word) => word && !fillers.test(word)).join(" ");
 }
 
-// Deliberately limited to an explicit request for the first YouTube video.
-export function isFirstYouTubeResultRequest(text) {
+// Only first/second visible YouTube videos are supported; unknown positions never guess.
+export function getVisibleYouTubePosition(text) {
   const input = String(text || "").toLowerCase();
-  return /প্রথম|ফার্স্ট|first/.test(input) && /গান|ভিডিও|video|song/.test(input) && /চালু|প্লে|play|বাজা|খোল/.test(input) && !extractYouTubeQuery(input);
+  if (!/গান|ভিডিও|video|song/.test(input) || !/চালু|চালাও|প্লে|play|বাজা|খোল/.test(input)) return 0;
+  const ordinal = /(?:প্রথম|ফার্স্ট|দ্বিতীয়|দ্বিতীয়|second|first|(?:^|\s)(?:এক|দুই|১|২|1|2)(?=\s|$))(?:\s*(?:নাম্বার|নম্বর|number))?/i;
+  const match = input.match(ordinal);
+  if (!match) return 0;
+  const remainder = input.replace(match[0], " ");
+  if (extractYouTubeQuery(remainder)) return 0;
+  return /দুই|দ্বিতীয়|দ্বিতীয়|second|২|2/i.test(match[0]) ? 2 : 1;
+}
+
+export function isFirstYouTubeResultRequest(text) {
+  return getVisibleYouTubePosition(text) === 1;
 }

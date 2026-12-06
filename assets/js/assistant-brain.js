@@ -93,7 +93,9 @@ export function getBrainLevelInfo(xp = 0) {
 }
 
 export function exportBrainJSON(brain) {
-  return JSON.stringify(brain, null, 2);
+  // Backups may be shared; never include provider credentials.
+  const { geminiKey, groqKey, ...safeBrain } = brain;
+  return JSON.stringify(safeBrain, null, 2);
 }
 
 export function importBrainJSON(jsonText) {
@@ -514,21 +516,20 @@ export async function askSmartAI(userPrompt, brain, conversationHistory = []) {
 ব্যবহারকারী সম্পর্কে তোমার ব্রেনে থাকা তথ্য:
 ${memorySummary || "এখনো বিশেষ তথ্য নেই।"}`;
 
-  // 1. Optional Gemini API if user provided key
+  // Explicitly choosing Gemini never silently sends the prompt elsewhere.
+  if (brain.provider === "gemini" && !brain.geminiKey) {
+    return { text: "Gemini চালাতে অ্যাপের সেটিংসে আপনার নিজস্ব API key দিন। কী কারও সঙ্গে শেয়ার করবেন না।", source: "Gemini AI" };
+  }
   if (brain.geminiKey && (brain.provider === "auto" || brain.provider === "gemini")) {
     try {
       const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(brain.geminiKey)}`,
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", "x-goog-api-key": brain.geminiKey },
+          signal: AbortSignal.timeout(20000),
           body: JSON.stringify({
-            contents: [
-              {
-                role: "user",
-                parts: [{ text: `${systemPrompt}\n\nপ্রশ্ন: ${userPrompt}` }]
-              }
-            ]
+            contents: [{ role: "user", parts: [{ text: `${systemPrompt}\n\nপ্রশ্ন: ${userPrompt}` }] }]
           })
         }
       );
@@ -538,8 +539,9 @@ ${memorySummary || "এখনো বিশেষ তথ্য নেই।"}`;
         if (txt) return { text: txt.trim(), source: "Gemini AI" };
       }
     } catch {
-      // Fallback below
+      // Show a provider-specific error instead of forwarding the prompt elsewhere.
     }
+    return { text: "Gemini থেকে উত্তর পাওয়া যায়নি। ইন্টারনেট, API key ও Gemini অ্যাক্সেস পরীক্ষা করুন।", source: "Gemini AI" };
   }
 
   // 2. Optional Groq API if user provided key

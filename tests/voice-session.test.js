@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createVoiceSession, extractYouTubeQuery, isFirstYouTubeResultRequest } from '../assets/js/voice-session.js';
+import { createVoiceSession, extractYouTubeQuery, isFirstYouTubeResultRequest, getVisibleYouTubePosition } from '../assets/js/voice-session.js';
 
 test('tap accepts the first command without a list or extra approval', () => {
   const session = createVoiceSession();
@@ -48,4 +48,13 @@ test('first video screen action requires an explicit play request', () => {
   assert.equal(isFirstYouTubeResultRequest('রোমান্টিক গান চালু করো'), false);
   assert.equal(isFirstYouTubeResultRequest('ইউটিউবে নোরা ফাতেহির প্রথম গান চালু করো'), false);
   assert.equal(isFirstYouTubeResultRequest('স্ক্রিনে থাকা প্রথম ভিডিওটি চালু করো'), true);
+});
+
+
+test('explicit visible second video command is resolved without guessing a search query', () => {
+  assert.equal(getVisibleYouTubePosition('স্ক্রিনে থাকা দুই নাম্বার গানটি প্লে করো'), 2);
+  assert.equal(getVisibleYouTubePosition('দ্বিতীয় ভিডিওটি চালু করো'), 2);
+  assert.equal(getVisibleYouTubePosition('স্ক্রিনে থাকা ২ নম্বর ভিডিও প্লে করো'), 2);
+  assert.equal(getVisibleYouTubePosition('নোরা ফাতেহির দ্বিতীয় গান চালু করো'), 0);
+  assert.equal(getVisibleYouTubePosition('স্ক্রিনে তিন নাম্বার ভিডিও প্লে করো'), 0);
 });

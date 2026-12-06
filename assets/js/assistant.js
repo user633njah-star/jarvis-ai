@@ -16,7 +16,7 @@ import {
   searchPlayableMusic,
   askSmartAI
 } from "./assistant-brain.js";
-import { createVoiceSession, extractYouTubeQuery, isFirstYouTubeResultRequest } from "./voice-session.js";
+import { createVoiceSession, extractYouTubeQuery, getVisibleYouTubePosition } from "./voice-session.js";
 
 // ============================================================================
 // MAIN ASSISTANT CONTROLLER (Voice + Actions + Native Android Bridge + UI)
@@ -789,10 +789,14 @@ export async function handleUserCommand(rawInput) {
 
   const lower = text.toLowerCase();
 
-  // An explicitly requested first result is only attempted in YouTube search.
-  if (isFirstYouTubeResultRequest(text) && hasAndroidBridge() && typeof window.JarvisAndroid.playFirstVisibleYouTube === "function") {
-    window.JarvisAndroid.playFirstVisibleYouTube();
-    appendBotMessage("YouTube-এর সার্চ ফলাফলে প্রথম ভিডিও খোলার চেষ্টা করছি। Accessibility চালু থাকতে হবে; স্ক্রিন চেনা না গেলে নিজে নির্বাচন করুন।");
+  // Explicitly selected first/second video, only on the visible YouTube screen.
+  const videoPosition = getVisibleYouTubePosition(text);
+  if (videoPosition && hasAndroidBridge() && typeof window.JarvisAndroid.playVisibleYouTubeResult === "function") {
+    const ordinal = videoPosition === 2 ? "দুই" : "প্রথম";
+    const reply = `আচ্ছা, ${ordinal} নম্বর ভিডিও চালু করার চেষ্টা করছি।`;
+    appendBotMessage(`${reply} স্ক্রিন চেনা না গেলে নিজে নির্বাচন করুন।`);
+    speakBangla(reply);
+    window.JarvisAndroid.playVisibleYouTubeResult(videoPosition);
     return;
   }
 
@@ -1030,6 +1034,7 @@ export async function handleUserCommand(rawInput) {
   // 7. Open Any App / Website Intent
   const appTarget = parseOpenAppIntent(text);
   if (appTarget) {
+    speakBangla(`আচ্ছা, ${appTarget.name} ওপেন করছি।`);
     if (hasAndroidBridge() && appTarget.pkg && typeof window.JarvisAndroid.openApp === "function") {
       window.JarvisAndroid.openApp(appTarget.pkg, appTarget.webUrl);
     } else {
@@ -1044,7 +1049,6 @@ export async function handleUserCommand(rawInput) {
         </div>
       </div>`;
     appendBotMessage(reply, card, "সিস্টেম অ্যাপ লঞ্চার");
-    speakBangla(`${appTarget.name} ওপেন করছি।`);
     return;
   }
 
@@ -1522,7 +1526,15 @@ function bindEvents() {
   });
 }
 
+// Avoid showing a second in-app bubble when Android's system overlay is active.
+window.onNativeOverlayChanged = (visible) => {
+  if (els.floatingReactor) els.floatingReactor.style.display = visible ? "none" : "";
+};
+
 function bootAssistant() {
+  if (hasAndroidBridge() && typeof window.JarvisAndroid.isOverlayVisible === "function") {
+    window.onNativeOverlayChanged(window.JarvisAndroid.isOverlayVisible());
+  }
   refreshBrainUI();
   bindEvents();
 

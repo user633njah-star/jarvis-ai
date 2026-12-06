@@ -50,7 +50,9 @@ public class FloatingReactorService extends Service {
     private boolean listening;
     private long listenDeadline;
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private static FloatingReactorService instance;
+    private static volatile FloatingReactorService instance;
+
+    public static boolean isOverlayVisible() { return instance != null; }
 
     public static boolean startListening() {
         if (instance == null) return false;
@@ -278,7 +280,7 @@ public class FloatingReactorService extends Service {
         int sizePx = Math.round(68 * getResources().getDisplayMetrics().density);
 
         coreText = new ImageView(this);
-        coreText.setImageResource(R.drawable.jarvis_reactor);
+        coreText.setImageResource(R.drawable.floating_reactor);
         coreText.setContentDescription("জারভিস রিয়্যাক্টর");
         coreText.setScaleType(ImageView.ScaleType.FIT_CENTER);
 
@@ -348,12 +350,14 @@ public class FloatingReactorService extends Service {
         });
 
         windowManager.addView(bubbleContainer, params);
+        MainActivity.notifyOverlayVisible(true);
     }
 
     @Override
     public void onDestroy() {
         finishListening(true);
         instance = null;
+        MainActivity.notifyOverlayVisible(false);
         super.onDestroy();
         if (bobAnimator != null) bobAnimator.cancel();
         handler.removeCallbacks(hideTranscript);

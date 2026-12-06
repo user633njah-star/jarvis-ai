@@ -47,6 +47,13 @@ public class MainActivity extends AppCompatActivity {
         return activeInstance != null && activeInstance.webView != null;
     }
 
+    public static void notifyOverlayVisible(boolean visible) {
+        MainActivity activity = activeInstance;
+        if (activity == null || activity.webView == null) return;
+        activity.runOnUiThread(() -> activity.webView.evaluateJavascript(
+            "window.onNativeOverlayChanged && window.onNativeOverlayChanged(" + visible + ");", null));
+    }
+
     public static void deliverVoice(String text) {
         MainActivity activity = activeInstance;
         if (activity == null || activity.webView == null) return;
@@ -212,6 +219,11 @@ public class MainActivity extends AppCompatActivity {
         }
 
         @JavascriptInterface
+        public boolean isOverlayVisible() {
+            return FloatingReactorService.isOverlayVisible();
+        }
+
+        @JavascriptInterface
         public void startVoiceRecognition() {
             runOnUiThread(MainActivity.this::startVoicePromptNow);
         }
@@ -285,6 +297,15 @@ public class MainActivity extends AppCompatActivity {
                         .appendQueryParameter("search_query", query).build();
                     try { startActivity(new Intent(Intent.ACTION_VIEW, fallback)); }
                     catch (Exception ignored) { Toast.makeText(MainActivity.this, "YouTube সার্চ খোলা যায়নি", Toast.LENGTH_LONG).show(); }
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void playVisibleYouTubeResult(int position) {
+            runOnUiThread(() -> {
+                if (!JarvisAccessibilityService.playVisibleYouTubeResult(position)) {
+                    Toast.makeText(MainActivity.this, "ভিডিও বাছতে আগে জারভিস Accessibility চালু করুন", Toast.LENGTH_LONG).show();
                 }
             });
         }

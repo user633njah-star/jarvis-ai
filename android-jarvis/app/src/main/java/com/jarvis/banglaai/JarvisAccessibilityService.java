@@ -18,6 +18,8 @@ public class JarvisAccessibilityService extends AccessibilityService {
     private static JarvisAccessibilityService connected;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private String youtubeQuery;
+    private int youtubePosition;
+    private boolean requireSearchScreen;
     private long youtubeDeadline;
     private long youtubeRequestId;
 
@@ -30,7 +32,13 @@ public class JarvisAccessibilityService extends AccessibilityService {
     /** Only arms a short-lived, user-requested action for YouTube search results. */
     public static boolean playFirstYouTubeResult(String query) {
         if (connected == null) return false;
-        connected.armYouTubeSearch(query);
+        connected.armYouTubeSearch(query, 1, true);
+        return true;
+    }
+
+    public static boolean playVisibleYouTubeResult(int position) {
+        if (connected == null || position < 1 || position > 2) return false;
+        connected.armYouTubeSearch("", position, false);
         return true;
     }
 
@@ -38,24 +46,27 @@ public class JarvisAccessibilityService extends AccessibilityService {
         if (connected != null) connected.youtubeRequestId++;
     }
 
-    private void armYouTubeSearch(String query) {
+    private void armYouTubeSearch(String query, int position, boolean requireSearch) {
         youtubeQuery = query == null ? "" : query.trim();
-        youtubeDeadline = SystemClock.uptimeMillis() + 15000;
+        youtubePosition = position;
+        requireSearchScreen = requireSearch;
+        youtubeDeadline = SystemClock.uptimeMillis() + (requireSearch ? 15000 : 2000);
         long id = ++youtubeRequestId;
-        handler.postDelayed(() -> tryYouTubeResult(id), 700);
+        if (requireSearch) handler.postDelayed(() -> tryYouTubeResult(id), 700);
+        else tryYouTubeResult(id);
     }
 
     private void tryYouTubeResult(long id) {
         if (id != youtubeRequestId) return;
         if (SystemClock.uptimeMillis() >= youtubeDeadline) {
             youtubeRequestId++;
-            Toast.makeText(this, "প্রথম ভিডিও চেনা যায়নি; YouTube থেকে নিজে নির্বাচন করুন", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "চাওয়া ভিডিওটি চেনা যায়নি; YouTube থেকে নিজে নির্বাচন করুন", Toast.LENGTH_LONG).show();
             return;
         }
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root != null && root.getPackageName() != null && "com.google.android.youtube".contentEquals(root.getPackageName())
-                && isExpectedSearchScreen(root, youtubeQuery)) {
-            AccessibilityNodeInfo target = firstVideoTarget(root);
+                && (!requireSearchScreen || isExpectedSearchScreen(root, youtubeQuery))) {
+            AccessibilityNodeInfo target = visibleVideoTarget(root, youtubePosition);
             if (target != null) {
                 // One shot: clear before clicking and never repeat a failed click.
                 youtubeRequestId++;
@@ -65,7 +76,12 @@ public class JarvisAccessibilityService extends AccessibilityService {
                 return;
             }
         }
-        handler.postDelayed(() -> tryYouTubeResult(id), 700);
+        if (!requireSearchScreen) {
+            youtubeRequestId++;
+            Toast.makeText(this, "এই স্ক্রিনে চাওয়া ভিডিওটি চেনা যায়নি; নিজে নির্বাচন করুন", Toast.LENGTH_LONG).show();
+        } else {
+            handler.postDelayed(() -> tryYouTubeResult(id), 700);
+        }
     }
 
     private boolean isExpectedSearchScreen(AccessibilityNodeInfo root, String expected) {
@@ -83,17 +99,25 @@ public class JarvisAccessibilityService extends AccessibilityService {
         return false;
     }
 
-    private AccessibilityNodeInfo firstVideoTarget(AccessibilityNodeInfo root) {
+    private AccessibilityNodeInfo visibleVideoTarget(AccessibilityNodeInfo root, int position) {
         ArrayList<AccessibilityNodeInfo> titles = new ArrayList<>(root.findAccessibilityNodeInfosByViewId("com.google.android.youtube:id/video_title"));
         titles.removeIf(node -> !node.isVisibleToUser());
         titles.sort(Comparator.comparingInt(node -> { Rect bounds = new Rect(); node.getBoundsInScreen(bounds); return bounds.top; }));
+        ArrayList<AccessibilityNodeInfo> candidates = new ArrayList<>();
         for (AccessibilityNodeInfo title : titles) {
             AccessibilityNodeInfo node = title;
             for (int depth = 0; node != null && depth < 5; depth++, node = node.getParent()) {
-                if (node.isClickable() && node.isEnabled() && !containsAdMarker(node, 0)) return node;
+                Rect bounds = new Rect();
+                node.getBoundsInScreen(bounds);
+                if (node.isClickable() && node.isEnabled() && bounds.height() > 0
+                        && bounds.height() < getResources().getDisplayMetrics().heightPixels * 0.75
+                        && !containsAdMarker(node, 0)) {
+                    if (!candidates.contains(node)) candidates.add(node);
+                    break;
+                }
             }
         }
-        return null;
+        return candidates.size() >= position ? candidates.get(position - 1) : null;
     }
 
     private boolean containsAdMarker(AccessibilityNodeInfo node, int depth) {
