@@ -15,6 +15,9 @@ import android.widget.Toast;
 import java.util.ArrayList;
 import android.content.Intent;
 import android.graphics.PixelFormat;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.text.TextUtils;
 import android.os.Build;
 import android.os.IBinder;
 import android.provider.Settings;
@@ -24,6 +27,7 @@ import android.view.View;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
+import android.widget.TextView;
 
 public class FloatingReactorService extends Service {
 
@@ -32,6 +36,15 @@ public class FloatingReactorService extends Service {
     private FrameLayout bubbleContainer;
     private ValueAnimator bobAnimator;
     private ImageView coreText;
+    private TextView transcriptView;
+    private WindowManager.LayoutParams bubbleParams;
+    private WindowManager.LayoutParams transcriptParams;
+    private final Runnable hideTranscript = () -> {
+        if (transcriptView != null) {
+            transcriptView.setVisibility(View.GONE);
+            transcriptView.setText("");
+        }
+    };
     private boolean pausedForReply;
     private SpeechRecognizer recognizer;
     private boolean listening;
@@ -47,6 +60,72 @@ public class FloatingReactorService extends Service {
 
     public static void stopListening() {
         if (instance != null) instance.finishListening(false);
+    }
+
+    public static void showRecognizedText(String text) {
+        if (instance != null && instance.listening) instance.showTranscript(text);
+    }
+
+    private int dp(float value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private void showTranscript(String text) {
+        if (text == null || text.trim().isEmpty() || windowManager == null || bubbleParams == null) return;
+        try {
+            if (transcriptView == null) {
+                transcriptView = new TextView(this);
+                transcriptView.setTextSize(13);
+                transcriptView.setTextColor(Color.WHITE);
+                transcriptView.setMaxLines(2);
+                transcriptView.setEllipsize(TextUtils.TruncateAt.END);
+                transcriptView.setPadding(dp(11), dp(7), dp(11), dp(7));
+                transcriptView.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+                GradientDrawable background = new GradientDrawable();
+                background.setColor(Color.rgb(5, 20, 35));
+                background.setCornerRadius(dp(12));
+                background.setStroke(dp(1), Color.rgb(0, 208, 230));
+                transcriptView.setBackground(background);
+                int overlayType = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                    ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                    : WindowManager.LayoutParams.TYPE_PHONE;
+                int width = Math.min(dp(230), Math.max(dp(100), getResources().getDisplayMetrics().widthPixels - dp(20)));
+                transcriptParams = new WindowManager.LayoutParams(width, WindowManager.LayoutParams.WRAP_CONTENT,
+                    overlayType, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                    PixelFormat.TRANSLUCENT);
+                transcriptParams.gravity = Gravity.TOP | Gravity.START;
+                // Keep the non-interactive overlay below Android's obscuring-opacity limit.
+                transcriptParams.alpha = 0.75f;
+                transcriptView.setVisibility(View.GONE);
+                windowManager.addView(transcriptView, transcriptParams);
+            }
+            transcriptView.setText("শুনেছি: " + text.trim());
+            transcriptView.setVisibility(View.VISIBLE);
+            positionTranscript();
+            handler.removeCallbacks(hideTranscript);
+            handler.postDelayed(hideTranscript, 4000);
+        } catch (Exception e) {
+            // A revoked overlay permission must not stop voice handling or leak a window.
+            if (transcriptView != null && transcriptView.isAttachedToWindow()) {
+                try { windowManager.removeView(transcriptView); } catch (Exception ignored) { }
+            }
+            transcriptView = null;
+            transcriptParams = null;
+        }
+    }
+
+    private void positionTranscript() {
+        if (transcriptView == null || transcriptParams == null || bubbleParams == null) return;
+        int screenWidth = getResources().getDisplayMetrics().widthPixels;
+        int screenHeight = getResources().getDisplayMetrics().heightPixels;
+        int gap = dp(8);
+        int right = bubbleParams.x + bubbleParams.width + gap;
+        int left = bubbleParams.x - transcriptParams.width - gap;
+        int x = right + transcriptParams.width <= screenWidth ? right : left;
+        transcriptParams.x = Math.max(0, Math.min(x, Math.max(0, screenWidth - transcriptParams.width)));
+        transcriptParams.y = Math.max(0, Math.min(bubbleParams.y, Math.max(0, screenHeight - dp(80))));
+        try { windowManager.updateViewLayout(transcriptView, transcriptParams); }
+        catch (IllegalArgumentException ignored) { }
     }
 
     public static boolean pauseForReply() {
@@ -125,7 +204,7 @@ public class FloatingReactorService extends Service {
             bobAnimator.setRepeatMode(ValueAnimator.REVERSE);
             bobAnimator.setRepeatCount(ValueAnimator.INFINITE);
             bobAnimator.start();
-            Toast.makeText(this, "শুনছি। YouTube কমান্ড বলুন বা তালিকার জন্য বলুন: শোনো", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "শুনছি। কী করতে হবে বলুন।", Toast.LENGTH_SHORT).show();
             listenNext();
         } catch (Exception ex) {
             Toast.makeText(this, "ভয়েস শুরু করা যায়নি। অ্যাপ খুলে আবার চেষ্টা করুন।", Toast.LENGTH_LONG).show();
@@ -159,6 +238,8 @@ public class FloatingReactorService extends Service {
     private void finishListening(boolean discard) {
         listening = false;
         pausedForReply = false;
+        handler.removeCallbacks(hideTranscript);
+        hideTranscript.run();
         if (recognizer != null) {
             recognizer.cancel();
             recognizer.destroy();
@@ -222,6 +303,7 @@ public class FloatingReactorService extends Service {
             PixelFormat.TRANSLUCENT
         );
         params.gravity = Gravity.TOP | Gravity.START;
+        bubbleParams = params;
         params.x = 24;
         params.y = 320;
 
@@ -252,6 +334,7 @@ public class FloatingReactorService extends Service {
                         params.x = initialX + dx;
                         params.y = initialY + dy;
                         windowManager.updateViewLayout(bubbleContainer, params);
+                        positionTranscript();
                         return true;
 
                     case MotionEvent.ACTION_UP:
@@ -273,6 +356,11 @@ public class FloatingReactorService extends Service {
         instance = null;
         super.onDestroy();
         if (bobAnimator != null) bobAnimator.cancel();
+        handler.removeCallbacks(hideTranscript);
+        if (transcriptView != null && windowManager != null) {
+            windowManager.removeView(transcriptView);
+            transcriptView = null;
+        }
         if (bubbleContainer != null && windowManager != null) {
             windowManager.removeView(bubbleContainer);
         }

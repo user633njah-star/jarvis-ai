@@ -227,6 +227,11 @@ public class MainActivity extends AppCompatActivity {
         }
 
         @JavascriptInterface
+        public void showCommandTranscript(String text) {
+            runOnUiThread(() -> FloatingReactorService.showRecognizedText(text));
+        }
+
+        @JavascriptInterface
         public void showVoiceStatus(String status) {
             runOnUiThread(() -> Toast.makeText(MainActivity.this, status, Toast.LENGTH_SHORT).show());
         }

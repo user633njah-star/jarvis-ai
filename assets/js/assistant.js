@@ -353,30 +353,21 @@ function toggleVoiceListening() {
   }
 }
 
-// Simple YouTube instructions can run directly; planning mode retains confirmation.
+// Recognized commands run directly; there is no task list.
 window.onAndroidVoiceResult = async function (spokenText) {
   const result = voiceSession.accept(spokenText);
+  if (["wake", "ready", "execute"].includes(result.type)) {
+    window.JarvisAndroid?.showCommandTranscript(spokenText);
+  }
   if (result.type === "wake") {
     showFloatingHud("জি স্যার, বলুন", 3000);
     window.JarvisAndroid?.acknowledgeWake();
-  } else if (result.type === "queued") {
-    appendUserMessage(spokenText);
-    const status = `তালিকায় ${result.count}টি কাজ। আরও বলুন বা বলুন: কাজগুলো করো`;
-    showFloatingHud(status, 4500);
-    appendBotMessage(status);
-    window.JarvisAndroid?.showVoiceStatus(status);
   } else if (result.type === "ready") {
-    showFloatingHud("বলুন, আমি শুনছি। শেষে বলুন: কাজগুলো করো", 4500);
-    window.JarvisAndroid?.showVoiceStatus("বলুন, আমি শুনছি। শেষে বলুন: কাজগুলো করো");
+    showFloatingHud("বলুন, আমি শুনছি", 3000);
   } else if (result.type === "cancel") {
     window.JarvisAndroid?.stopVoiceRecognition();
-    appendBotMessage("ভয়েস তালিকা বাতিল করেছি।");
+    appendBotMessage("শোনা বন্ধ করেছি।");
   } else if (result.type === "execute") {
-    if (!result.commands.length) {
-      appendBotMessage("তালিকায় কোনো কাজ নেই। আবার রিয়্যাক্টরে ট্যাপ করে কাজ বলুন।");
-      return;
-    }
-    appendBotMessage(`${result.commands.length}টি নির্দেশের কাজ শুরু করছি।`);
     for (const command of result.commands) await handleUserCommand(command);
   }
 };
