@@ -576,9 +576,9 @@ ${memorySummary || "এখনো বিশেষ তথ্য নেই।"}`;
   }
 
   // 3. Zero-Key Free AI Engine (Pollinations OpenAI-compatible text endpoint)
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8500);
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8500);
     const res = await fetch("https://text.pollinations.ai/openai", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -592,7 +592,6 @@ ${memorySummary || "এখনো বিশেষ তথ্য নেই।"}`;
         ]
       })
     });
-    clearTimeout(timer);
     if (res.ok) {
       const data = await res.json();
       const txt = data?.choices?.[0]?.message?.content;
@@ -602,6 +601,8 @@ ${memorySummary || "এখনো বিশেষ তথ্য নেই।"}`;
     }
   } catch {
     // Fallback to Wikipedia + Built-in Knowledge
+  } finally {
+    clearTimeout(timer);
   }
 
   // 4. Live Wikipedia Search (Bangla first, then English)
@@ -627,10 +628,10 @@ ${memorySummary || "এখনো বিশেষ তথ্য নেই।"}`;
     }
   }
 
-  // 5. Offline Resilient Autonomous Reply
+  // No generative model is bundled: do not claim the question was understood or diagnose the network.
   return {
-    text: `বস (${brain.ownerName}), আমি আপনার কথাটি বুঝতে পেরেছি। বর্তমানে ফ্রি ক্লাউড নেটওয়ার্কে ধীরগতি থাকায় আমার লোকাল ব্রেন থেকে উত্তর দিচ্ছি। আপনি চাইলে আমাকে "যখন আমি বলব ... তখন বলবে ..." বলে নতুন উত্তর শিখিয়ে দিতে পারেন অথবা সেটিংস থেকে ফ্রি Gemini API Key যুক্ত করলে আমি যেকোনো জটিল প্রশ্নের গভীর উত্তর দিতে পারব!`,
-    source: `${brain.assistantName} লোকাল নিউরাল কোর`
+    text: "দুঃখিত, এই প্রশ্নের উত্তর এখন দিতে পারছি না। AI সেবা সাড়া দিয়েছে কি না এবং অ্যাপের AI সেটিংস পরীক্ষা করুন। চাইলে প্রশ্নটি অন্যভাবে বলুন।",
+    source: `${brain.assistantName} উত্তর পাওয়া যায়নি`
   };
 }
 

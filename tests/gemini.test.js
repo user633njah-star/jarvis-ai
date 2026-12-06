@@ -38,3 +38,13 @@ test('brain backups exclude API keys', () => {
   assert.ok(!backup.includes(brain.groqKey));
   assert.equal(JSON.parse(backup).provider, 'gemini');
 });
+
+test('unavailable providers report inability to answer without inventing a cause', async () => {
+  const original = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => { throw new Error('unavailable'); };
+    const result = await askSmartAI('আজ কী শিখব', { ...brain, provider: 'auto', geminiKey: '', groqKey: '' });
+    assert.match(result.text, /উত্তর এখন দিতে পারছি না/);
+    assert.doesNotMatch(result.text, /বুঝতে পেরেছি|ধীরগতি|লোকাল ব্রেন/);
+  } finally { globalThis.fetch = original; }
+});

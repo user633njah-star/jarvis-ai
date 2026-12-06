@@ -37,10 +37,63 @@ public class JarvisAccessibilityService extends AccessibilityService {
         return true;
     }
 
-    public static boolean playVisibleYouTubeResult(int position) {
-        if (connected == null || position < 1 || position > 2) return false;
-        connected.armYouTubeSearch("", position, false);
-        return true;
+    /** One explicit request acts on the currently visible YouTube list only. */
+    public static String playVisibleYouTubeResult(int position) {
+        JarvisAccessibilityService service = connected;
+        if (position < 1 || position > 3) return "শুধু প্রথম, দ্বিতীয় বা তৃতীয় দৃশ্যমান ভিডিও বাছতে পারি।";
+        if (service == null) return "ভিডিও বাছতে আগে নিওর Accessibility চালু করুন।";
+        service.youtubeRequestId++;
+        AccessibilityNodeInfo root = service.getRootInActiveWindow();
+        if (root == null || root.getPackageName() == null || !"com.google.android.youtube".contentEquals(root.getPackageName()))
+            return "আগে YouTube খুলে ভিডিওর তালিকায় যান।";
+        AccessibilityNodeInfo target = service.visibleVideoTarget(root, position);
+        if (target == null) return "চাওয়া নম্বরের দৃশ্যমান ভিডিওটি চিনতে পারিনি। তালিকায় স্ক্রল করে আবার বলুন, অথবা নিজে বেছে নিন।";
+        return target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            ? "চাওয়া ভিডিওটি খোলার জন্য চাপ দিয়েছি।" : "ভিডিওটি খোলা যায়নি। নিজে বেছে নিন।";
+    }
+
+    public static boolean isConnected() { return connected != null; }
+
+    public static boolean isFacebookVisible() {
+        if (connected == null) return false;
+        AccessibilityNodeInfo root = connected.getRootInActiveWindow();
+        if (root == null || root.getPackageName() == null) return false;
+        String pkg = root.getPackageName().toString();
+        return "com.facebook.katana".equals(pkg) || "com.facebook.lite".equals(pkg);
+    }
+
+    /** Requires the actual Facebook window and one exact, visible, enabled navigation target. */
+    public static String openFacebookMessages() {
+        JarvisAccessibilityService service = connected;
+        if (service == null) return "Facebook-এর মেসেজ অপশন খুলতে আগে নিওর Accessibility চালু করুন।";
+        AccessibilityNodeInfo root = service.getRootInActiveWindow();
+        if (root == null || root.getPackageName() == null) return "Facebook-এর স্ক্রিন পড়া যাচ্ছে না।";
+        String pkg = root.getPackageName().toString();
+        if (!"com.facebook.katana".equals(pkg) && !"com.facebook.lite".equals(pkg))
+            return "আগে Facebook খুলে মেসেজ অপশন খুলতে বলুন।";
+        ArrayList<AccessibilityNodeInfo> candidates = new ArrayList<>();
+        service.collectFacebookMessageTargets(root, candidates, new int[]{0}, 0);
+        if (candidates.size() != 1) return "Facebook-এর মেসেজ অপশনটি নির্দিষ্টভাবে চিনতে পারিনি। নিজে খুলুন অথবা Messenger খুলতে বলুন।";
+        return candidates.get(0).performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            ? "Facebook-এর মেসেজ অপশন খোলার জন্য চাপ দিয়েছি।" : "মেসেজ অপশন খোলা যায়নি। নিজে খুলুন।";
+    }
+
+    private void collectFacebookMessageTargets(AccessibilityNodeInfo node, ArrayList<AccessibilityNodeInfo> targets, int[] visited, int depth) {
+        if (node == null || depth > 30 || visited[0]++ >= 800 || !safeNode(node)) return;
+        if (FacebookMessageLabelPolicy.matches(nodeLabel(node))) {
+            AccessibilityNodeInfo target = node;
+            for (int i = 0; target != null && i < 4; i++, target = target.getParent()) {
+                if (!safeNode(target)) break;
+                if (target.isClickable()) {
+                    Rect bounds = new Rect();
+                    target.getBoundsInScreen(bounds);
+                    if (bounds.width() > 0 && bounds.height() > 0 &&
+                            bounds.height() < getResources().getDisplayMetrics().heightPixels * 0.4 && !targets.contains(target)) targets.add(target);
+                    break;
+                }
+            }
+        }
+        for (int i = 0; i < node.getChildCount(); i++) collectFacebookMessageTargets(node.getChild(i), targets, visited, depth + 1);
     }
 
     public static void cancelYouTubeAction() {

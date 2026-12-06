@@ -59,7 +59,7 @@ test('explicit visible second video command is resolved without guessing a searc
   assert.equal(getVisibleYouTubePosition('play second video on screen'), 2);
   assert.equal(getVisibleYouTubePosition('स्क्रीन पर दूसरी वीडियो चलाओ'), 2);
   assert.equal(getVisibleYouTubePosition('নোরা ফাতেহির দ্বিতীয় গান চালু করো'), 0);
-  assert.equal(getVisibleYouTubePosition('স্ক্রিনে তিন নাম্বার ভিডিও প্লে করো'), 0);
+  assert.equal(getVisibleYouTubePosition('স্ক্রিনে চার নাম্বার ভিডিও প্লে করো'), 0);
 });
 
 
@@ -116,4 +116,37 @@ test('home and back require explicit navigation commands', async () => {
   assert.equal(parseSystemNavigation('go back'), 'back');
   assert.equal(parseSystemNavigation('হোমে কী আছে'), null);
   assert.equal(parseSystemNavigation('এখানে চাপো'), null);
+});
+
+
+test('only explicit visible third video is selected, never an artist search', () => {
+  assert.equal(getVisibleYouTubePosition('ইউটিউবের তিন নাম্বার গানটি চালু করো'), 3);
+  assert.equal(getVisibleYouTubePosition('স্ক্রিনে থাকা ৩ নম্বর ভিডিও প্লে করো'), 3);
+  assert.equal(getVisibleYouTubePosition('তৃতীয় গানটি চালু করো'), 3);
+  assert.equal(getVisibleYouTubePosition('play third video on screen'), 3);
+  assert.equal(getVisibleYouTubePosition('स्क्रीन पर तीसरी वीडियो चलाओ'), 3);
+  assert.equal(getVisibleYouTubePosition('নোরা ফাতেহির তৃতীয় গান চালু করো'), 0);
+  assert.equal(getVisibleYouTubePosition('চতুর্থ গান চালু করো'), 0);
+});
+
+test('messenger and social app navigation require explicit, safe intent', async () => {
+  const { parseMessengerNavigation, parseSocialAppLaunch } = await import('../assets/js/voice-session.js');
+  assert.equal(parseMessengerNavigation('মেসেঞ্জারে ঢোকো'), 'messenger');
+  assert.equal(parseMessengerNavigation('ফেসবুকে মেসেজ অপশনে ঢুকো'), 'messages');
+  assert.equal(parseMessengerNavigation('open messenger'), 'messenger');
+  assert.equal(parseMessengerNavigation('হোয়াটসঅ্যাপের মেসেজ অপশন খোলো'), null);
+  assert.equal(parseMessengerNavigation('মেসেঞ্জারে মেসেজ পাঠাও'), null);
+  assert.equal(parseMessengerNavigation('মেসেঞ্জার খুলতে পারবে?'), null);
+  assert.equal(parseSocialAppLaunch('ফেসবুক ওপেন করো'), 'facebook');
+  assert.equal(parseSocialAppLaunch('ইউটিউব চালু করো'), 'youtube');
+  assert.equal(parseSocialAppLaunch('ফেসবুক খুলতে পারবে?'), null);
+  assert.equal(parseSocialAppLaunch('ইউটিউবে তৃতীয় গান চালু করো'), null);
+});
+
+test('unresolved video numbers are not treated as an automatic search', async () => {
+  const { hasUnresolvedVideoOrdinal } = await import('../assets/js/voice-session.js');
+  assert.equal(hasUnresolvedVideoOrdinal('নোরা ফাতেহির তৃতীয় গান চালু করো'), true);
+  assert.equal(hasUnresolvedVideoOrdinal('স্ক্রিনে চার নাম্বার ভিডিও চালু করো'), true);
+  assert.equal(hasUnresolvedVideoOrdinal('তিন নাম্বার গান চালু করো'), false);
+  assert.equal(hasUnresolvedVideoOrdinal('নোরা ফাতেহির গান চালু করো'), false);
 });

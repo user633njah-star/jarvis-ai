@@ -548,8 +548,50 @@ public class MainActivity extends AppCompatActivity {
         @JavascriptInterface
         public void playVisibleYouTubeResult(int position) {
             runOnUiThread(() -> {
-                if (!JarvisAccessibilityService.playVisibleYouTubeResult(position)) {
-                    Toast.makeText(MainActivity.this, "ভিডিও বাছতে আগে জারভিস Accessibility চালু করুন", Toast.LENGTH_LONG).show();
+                speakResponse(JarvisAccessibilityService.playVisibleYouTubeResult(position));
+            });
+        }
+
+        /** Launch only fixed packages from an explicit social-app command. */
+        @JavascriptInterface
+        public void openSocialApp(String app) {
+            runOnUiThread(() -> {
+                String[] packages;
+                String label;
+                if ("facebook".equals(app)) { packages = new String[]{"com.facebook.katana", "com.facebook.lite"}; label = "Facebook"; }
+                else if ("youtube".equals(app)) { packages = new String[]{"com.google.android.youtube"}; label = "YouTube"; }
+                else return;
+                for (String pkg : packages) {
+                    Intent launch = getPackageManager().getLaunchIntentForPackage(pkg);
+                    if (launch == null) continue;
+                    try {
+                        startActivity(launch);
+                        speakResponse(label + " খোলার অনুরোধ পাঠিয়েছি।");
+                        return;
+                    } catch (RuntimeException ignored) { }
+                }
+                speakResponse(label + " অ্যাপ খুঁজে পাওয়া যায়নি বা খোলা যায়নি।");
+            });
+        }
+
+        @JavascriptInterface
+        public void openFacebookMessages(boolean explicitMessenger) {
+            runOnUiThread(() -> {
+                if (JarvisAccessibilityService.isFacebookVisible()) {
+                    speakResponse(JarvisAccessibilityService.openFacebookMessages());
+                    return;
+                }
+                if (explicitMessenger) {
+                    Intent launch = getPackageManager().getLaunchIntentForPackage("com.facebook.orca");
+                    if (launch != null) {
+                        try { startActivity(launch); speakResponse("Messenger খোলার অনুরোধ পাঠিয়েছি।"); return; }
+                        catch (RuntimeException ignored) { }
+                    }
+                    speakResponse("Messenger অ্যাপ খুঁজে পাওয়া যায়নি বা খোলা যায়নি।");
+                } else {
+                    speakResponse(JarvisAccessibilityService.isConnected()
+                        ? "আগে Facebook খুলে মেসেজ অপশন খুলতে বলুন।"
+                        : "Facebook-এর মেসেজ অপশন খুলতে আগে নিওর Accessibility চালু করুন।");
                 }
             });
         }

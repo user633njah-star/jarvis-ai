@@ -16,7 +16,7 @@ import {
   searchPlayableMusic,
   askSmartAI
 } from "./assistant-brain.js";
-import { createVoiceSession, extractYouTubeQuery, getVisibleYouTubePosition, getScreenReadMode, parseScreenScroll, parseScreenButtonClick, parseSystemNavigation } from "./voice-session.js";
+import { createVoiceSession, extractYouTubeQuery, getVisibleYouTubePosition, getScreenReadMode, parseScreenScroll, parseScreenButtonClick, parseSystemNavigation, parseMessengerNavigation, parseSocialAppLaunch, hasUnresolvedVideoOrdinal } from "./voice-session.js";
 
 // ============================================================================
 // MAIN ASSISTANT CONTROLLER (Voice + Actions + Native Android Bridge + UI)
@@ -444,7 +444,7 @@ function parseWhatsAppIntent(text) {
     lower.includes("message") ||
     lower.includes("send");
 
-  if (!hasWaKeyword && !(lower.includes("মেসেজ দাও") || lower.includes("মেসেজ পাঠাও"))) {
+  if (!hasWaKeyword) {
     return null;
   }
 
@@ -564,7 +564,7 @@ function parseOpenAppIntent(text) {
     lower.includes("खोल") ||
     lower.includes("open ");
 
-  if (!hasOpenWord) return null;
+  if (!hasOpenWord || /[?？]|পারবে|পারো|সক্ষম|can you|could you/.test(lower)) return null;
 
   for (const app of APP_TARGETS) {
     if (app.keywords.some((kw) => lower.includes(kw))) {
@@ -820,14 +820,45 @@ export async function handleUserCommand(rawInput, { current = () => true, phoneS
     return;
   }
 
-  // Explicitly selected first/second video, only on the visible YouTube screen.
+  // Explicit navigation is handled locally rather than interpreted as a chat question.
+  if (/মেসেঞ্জার|messenger|मैसेंजर/i.test(text) && /পাঠা|লিখে|লিখো|লেখো|send|compose|reply|भेज|लिख/i.test(text)) {
+    const reply = "Messenger-এ মেসেজ লেখা বা পাঠানো এই নির্দেশে সমর্থিত নয়। নিজে পাঠান।";
+    appendBotMessage(reply); speakBangla(reply); return;
+  }
+  const messagesTarget = parseMessengerNavigation(text);
+  if (messagesTarget) {
+    if (hasAndroidBridge() && typeof window.JarvisAndroid.openFacebookMessages === "function") {
+      appendBotMessage("মেসেজ অপশনটি পরীক্ষা করছি।");
+      window.JarvisAndroid.openFacebookMessages(messagesTarget === "messenger");
+    } else {
+      const reply = "এই কাজের জন্য Android APK এবং Facebook-এ Accessibility প্রয়োজন।";
+      appendBotMessage(reply); speakBangla(reply);
+    }
+    return;
+  }
+
+  // Select one of the first three currently visible YouTube videos, never a search guess.
   const videoPosition = getVisibleYouTubePosition(text);
-  if (videoPosition && hasAndroidBridge() && typeof window.JarvisAndroid.playVisibleYouTubeResult === "function") {
-    const ordinal = videoPosition === 2 ? "দুই" : "প্রথম";
-    const reply = `আচ্ছা, ${ordinal} নম্বর ভিডিও চালু করার চেষ্টা করছি।`;
-    appendBotMessage(`${reply} স্ক্রিন চেনা না গেলে নিজে নির্বাচন করুন।`);
-    speakBangla(reply);
-    window.JarvisAndroid.playVisibleYouTubeResult(videoPosition);
+  if (videoPosition) {
+    if (hasAndroidBridge() && typeof window.JarvisAndroid.playVisibleYouTubeResult === "function") {
+      appendBotMessage("দৃশ্যমান ভিডিওটি পরীক্ষা করছি।");
+      window.JarvisAndroid.playVisibleYouTubeResult(videoPosition);
+    } else {
+      const reply = "দৃশ্যমান ভিডিও বাছতে Android APK ও Accessibility চালু করতে হবে।";
+      appendBotMessage(reply); speakBangla(reply);
+    }
+    return;
+  }
+
+  if (hasUnresolvedVideoOrdinal(text)) {
+    const reply = "যে ভিডিওটি চান তা নিশ্চিত করতে পারছি না। YouTube-এর দৃশ্যমান তালিকা খুলে প্রথম, দ্বিতীয় বা তৃতীয় ভিডিও বলুন।";
+    appendBotMessage(reply); speakBangla(reply); return;
+  }
+
+  const socialApp = parseSocialAppLaunch(text);
+  if (socialApp && hasAndroidBridge() && typeof window.JarvisAndroid.openSocialApp === "function") {
+    appendBotMessage(socialApp === "facebook" ? "Facebook খোলার চেষ্টা করছি।" : "YouTube খোলার চেষ্টা করছি।");
+    window.JarvisAndroid.openSocialApp(socialApp);
     return;
   }
 

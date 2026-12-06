@@ -32,20 +32,21 @@ export function createVoiceSession({ continuous = false } = {}) {
 
 export function extractYouTubeQuery(input) {
   const words = String(input || "").trim().split(/\s+/);
-  const fillers = /^(?:youtube|यूट्यूब|इउट्यूब|ইউটিউব|ইউটিউবে|ইউটিউবটা|অ্যাপ|অ্যাপটি|ওপেন|খোল|খোলো|খুলে|খুলুন|চালু|চালাও|লাগাও|লাগিয়ে|লাগিয়ে|প্লে|বাজাও|শোনাও|খুঁজে|দেখাও|করুন|করো|করে|কর|দাও|দিন|দিয়ে|দিয়েই|তারপর|সার্চ|অনুসন্ধান|ও|এবং|স্ক্রিনে|থাকা|এখানে|ওই|থেকে|একটি|একটা|যেকোনো|প্রথম|কোনো|কোন|একখানা|এই|এটা|গান|গানটি|গানটা|ভিডিও|ভিডিওটি|ভিডিওটা|মিউজিক|song|music|video|play|the|on|screen|current|this|of|गीत|गाना|वीडियो|संगीत|चलाओ|चालू|बजाओ|खोलो|खोल|करो|पर|स्क्रीन|पहले)$/i;
+  const fillers = /^(?:youtube|यूट्यूब|इउट्यूब|ইউটিউব|ইউটিউবে|ইউটিউবের|ইউটিউবটা|অ্যাপ|অ্যাপটি|ওপেন|খোল|খোলো|খুলে|খুলুন|চালু|চালাও|লাগাও|লাগিয়ে|লাগিয়ে|প্লে|বাজাও|শোনাও|খুঁজে|দেখাও|করুন|করো|করে|কর|দাও|দিন|দিয়ে|দিয়েই|তারপর|সার্চ|অনুসন্ধান|ও|এবং|স্ক্রিনে|থাকা|এখানে|ওই|থেকে|নাম্বার|নম্বর|একটি|একটা|যেকোনো|প্রথম|কোনো|কোন|একখানা|এই|এটা|গান|গানটি|গানটা|ভিডিও|ভিডিওটি|ভিডিওটা|মিউজিক|song|music|video|play|the|on|screen|current|this|of|गीत|गाना|वीडियो|संगीत|चलाओ|चालू|बजाओ|खोलो|खोल|करो|पर|स्क्रीन|पहले)$/i;
   return words.map((word) => word.replace(/^[,।:!?]+|[,।:!?]+$/g, ""))
     .filter((word) => word && !fillers.test(word)).join(" ");
 }
 
-// Only first/second visible YouTube videos are supported; unknown positions never guess.
+// Only the first three visible YouTube videos are supported; unknown positions never guess.
 export function getVisibleYouTubePosition(text) {
   const input = String(text || "").toLowerCase();
   if (!/গান|ভিডিও|video|song|गाना|गीत|वीडियो/.test(input) || !/চালু|চালাও|প্লে|play|বাজা|খোল|चलाओ|बजाओ|खोलो/.test(input)) return 0;
-  const ordinal = /(?:প্রথম|ফার্স্ট|দ্বিতীয়|দ্বিতীয়|पहला|पहली|दूसरा|दूसरी|दूसरे|second|first|(?:^|\s)(?:এক|দুই|১|২|1|2)(?=\s|$))(?:\s*(?:নাম্বার|নম্বর|number|नंबर))?/i;
+  const ordinal = /(?:প্রথম|ফার্স্ট|দ্বিতীয়|দ্বিতীয়|তৃতীয়|তৃতীয়|थर्ड|तीसरा|तीसरी|तीसरे|पहला|पहली|दूसरा|दूसरी|दूसरे|third|second|first|(?:^|\s)(?:এক|দুই|তিন|১|২|৩|1|2|3)(?=\s|$))(?:\s*(?:নাম্বার|নম্বর|number|नंबर))?/i;
   const match = input.match(ordinal);
   if (!match) return 0;
   const remainder = input.replace(match[0], " ");
   if (extractYouTubeQuery(remainder)) return 0;
+  if (/তিন|তৃতীয়|তৃতীয়|थर्ड|तीसरा|तीसरी|तीसरे|third|৩|3/i.test(match[0])) return 3;
   return /দুই|দ্বিতীয়|দ্বিতীয়|दूसरा|दूसरी|दूसरे|second|২|2/i.test(match[0]) ? 2 : 1;
 }
 
@@ -91,4 +92,32 @@ export function parseSystemNavigation(value) {
   if (/^(?:হোম(?:ে| স্ক্রিনে)? (?:যাও|যান|চলে যাও)|হোম বাটন চাপ(?:ো|ুন)?|go home|home screen|होम (?:जाओ|जाएं))$/.test(text)) return "home";
   if (/^(?:পেছনে (?:যাও|যান)|আগের স্ক্রিনে (?:যাও|যান)|ব্যাক (?:করো|যাও|চাপো)|go back|press back|back|वापस जाओ)$/.test(text)) return "back";
   return null;
+}
+
+// Navigation only: do not interpret message composition or sending as opening Messenger.
+export function parseMessengerNavigation(value) {
+  const text = String(value || "").toLowerCase().trim();
+  if (!text || /[?？]|পারবে|পারো|সক্ষম|can you|could you/.test(text) || /whats?app|হোয়াটস|হোয়াটস|ওয়াটস|পাঠা|পাঠাও|লিখে|লিখো|লেখো|send|compose|reply|भेज|लिख/.test(text)) return null;
+  if (!/(?:ঢোক|ঢুক|যাও|খোল|খুল|ওপেন|চালু|প্রবেশ|open|launch|go to|enter|खोल|जाओ)/i.test(text)) return null;
+  if (/মেসেঞ্জার|messenger|मैसेंजर/.test(text)) return "messenger";
+  if (/(?:মেসেজ|ম্যাসেজ|বার্তা|ইনবক্স|messages?|inbox|संदेश)/.test(text) && /অপশন|option|বিভাগ|section|খোল|খুল|ঢোক|ঢুক|open|जाओ|खोल/.test(text)) return "messages";
+  return null;
+}
+
+export function parseSocialAppLaunch(value) {
+  const text = String(value || "").toLowerCase().trim();
+  if (/[?？]|পারবে|পারো|সক্ষম|can you|could you/.test(text) || !/(?:খোল|খুল|ওপেন|চালু কর|open|launch|खोल)/.test(text)) return null;
+  if (/(?:গান|ভিডিও|song|video|গজল|music|गाना|गीत|वीडियो|মেসেঞ্জার|messenger|মেসেজ|message|বার্তা|inbox)/.test(text)) return null;
+  if (/ফেসবুক|ফেইসবুক|facebook/.test(text)) return "facebook";
+  if (/ইউটিউব|youtube|यूट्यूब/.test(text)) return "youtube";
+  return null;
+}
+
+// Unresolved ordinals must not fall through into a search that plays the wrong video.
+export function hasUnresolvedVideoOrdinal(value) {
+  const text = String(value || "").toLowerCase();
+  return /গান|ভিডিও|song|video|गाना|गीत|वीडियो/.test(text)
+    && /চালু|চালাও|প্লে|play|বাজা|খোল|चलाओ|बजाओ|खोलो/.test(text)
+    && /প্রথম|দ্বিতীয়|দ্বিতীয়|তৃতীয়|তৃতীয়|চতুর্থ|first|second|third|fourth|पहला|दूसर|तीसर|चौथ|(?:^|\s)(?:এক|দুই|তিন|চার|[০-৯0-9]+)(?:\s*(?:নাম্বার|নম্বর|number|नंबर))?(?=\s|$)/.test(text)
+    && getVisibleYouTubePosition(text) === 0;
 }
