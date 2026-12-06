@@ -16,7 +16,7 @@ import java.util.List;
 
 public class JarvisAccessibilityService extends AccessibilityService {
 
-    private static JarvisAccessibilityService connected;
+    private static volatile JarvisAccessibilityService connected;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private String youtubeQuery;
     private int youtubePosition;
@@ -76,6 +76,37 @@ public class JarvisAccessibilityService extends AccessibilityService {
         if (candidates.size() != 1) return "Facebook-এর মেসেজ অপশনটি নির্দিষ্টভাবে চিনতে পারিনি। নিজে খুলুন অথবা Messenger খুলতে বলুন।";
         return candidates.get(0).performAction(AccessibilityNodeInfo.ACTION_CLICK)
             ? "Facebook-এর মেসেজ অপশন খোলার জন্য চাপ দিয়েছি।" : "মেসেজ অপশন খোলা যায়নি। নিজে খুলুন।";
+    }
+
+    public static String openFacebookSection(String section) {
+        JarvisAccessibilityService service = connected;
+        if (service == null) return "আগে নিওর Accessibility চালু করুন।";
+        AccessibilityNodeInfo root = service.getRootInActiveWindow();
+        if (root == null || root.getPackageName() == null) return "বর্তমান স্ক্রিন পড়া যাচ্ছে না।";
+        String pkg = root.getPackageName().toString();
+        if (!"com.facebook.katana".equals(pkg) && !"com.facebook.lite".equals(pkg)) return "আগে Facebook খুলুন, তারপর এই অপশন খুলতে বলুন।";
+        if (!"notifications".equals(section) && !"profile".equals(section)) return "এই অপশনটি সমর্থিত নয়।";
+        ArrayList<AccessibilityNodeInfo> targets = new ArrayList<>();
+        service.collectFacebookSectionTargets(root, section, targets, new int[]{0}, 0);
+        if (targets.size() != 1) return "Facebook-এর অপশনটি নিশ্চিতভাবে চিনতে পারিনি। নিজে খুলুন অথবা দৃশ্যমান বাটনের নাম বলুন।";
+        return targets.get(0).performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            ? "Facebook-এর অপশনে চাপ দিয়েছি।" : "Facebook-এর অপশনে চাপ দেওয়া যায়নি।";
+    }
+
+    private void collectFacebookSectionTargets(AccessibilityNodeInfo node, String section, ArrayList<AccessibilityNodeInfo> targets, int[] visited, int depth) {
+        if (node == null || depth > 30 || visited[0]++ >= 800 || !safeNode(node)) return;
+        if (FacebookSectionPolicy.matches(section, nodeLabel(node))) {
+            AccessibilityNodeInfo target = node;
+            for (int i = 0; target != null && i < 4; i++, target = target.getParent()) {
+                if (!safeNode(target)) break;
+                if (target.isClickable()) {
+                    Rect bounds = new Rect(); target.getBoundsInScreen(bounds);
+                    if (bounds.width() > 0 && bounds.height() > 0 && bounds.height() < getResources().getDisplayMetrics().heightPixels * 0.4 && !targets.contains(target)) targets.add(target);
+                    break;
+                }
+            }
+        }
+        for (int i = 0; i < node.getChildCount(); i++) collectFacebookSectionTargets(node.getChild(i), section, targets, visited, depth + 1);
     }
 
     private void collectFacebookMessageTargets(AccessibilityNodeInfo node, ArrayList<AccessibilityNodeInfo> targets, int[] visited, int depth) {
@@ -156,22 +187,51 @@ public class JarvisAccessibilityService extends AccessibilityService {
     private AccessibilityNodeInfo visibleVideoTarget(AccessibilityNodeInfo root, int position) {
         ArrayList<AccessibilityNodeInfo> titles = new ArrayList<>(root.findAccessibilityNodeInfosByViewId("com.google.android.youtube:id/video_title"));
         titles.removeIf(node -> !node.isVisibleToUser());
-        titles.sort(Comparator.comparingInt(node -> { Rect bounds = new Rect(); node.getBoundsInScreen(bounds); return bounds.top; }));
         ArrayList<AccessibilityNodeInfo> candidates = new ArrayList<>();
-        for (AccessibilityNodeInfo title : titles) {
-            AccessibilityNodeInfo node = title;
-            for (int depth = 0; node != null && depth < 5; depth++, node = node.getParent()) {
-                Rect bounds = new Rect();
-                node.getBoundsInScreen(bounds);
-                if (node.isClickable() && node.isEnabled() && bounds.height() > 0
-                        && bounds.height() < getResources().getDisplayMetrics().heightPixels * 0.75
-                        && !containsAdMarker(node, 0)) {
-                    if (!candidates.contains(node)) candidates.add(node);
-                    break;
+        for (AccessibilityNodeInfo title : titles) addVideoTarget(title, candidates);
+        // Some YouTube versions expose a spoken card description instead of a title ID.
+        // Only use this fallback if no title-ID candidates exist; never mix counting schemes.
+        if (candidates.isEmpty()) collectVideoDescriptions(root, candidates, new int[]{0}, 0);
+        candidates.sort(Comparator.comparingInt((AccessibilityNodeInfo node) -> { Rect b = new Rect(); node.getBoundsInScreen(b); return b.top; })
+            .thenComparingInt(node -> { Rect b = new Rect(); node.getBoundsInScreen(b); return b.left; }));
+        ArrayList<AccessibilityNodeInfo> distinct = new ArrayList<>();
+        for (AccessibilityNodeInfo candidate : candidates) {
+            Rect a = new Rect(); candidate.getBoundsInScreen(a);
+            boolean duplicate = false;
+            for (AccessibilityNodeInfo existing : distinct) {
+                Rect b = new Rect(); existing.getBoundsInScreen(b);
+                Rect intersection = new Rect(a);
+                if (intersection.intersect(b)) {
+                    long overlap = (long) intersection.width() * intersection.height();
+                    long smaller = Math.min((long) a.width() * a.height(), (long) b.width() * b.height());
+                    if (smaller > 0 && overlap * 5 >= smaller * 4) { duplicate = true; break; }
                 }
             }
+            if (!duplicate) distinct.add(candidate);
         }
-        return candidates.size() >= position ? candidates.get(position - 1) : null;
+        return distinct.size() >= position ? distinct.get(position - 1) : null;
+    }
+
+    private void addVideoTarget(AccessibilityNodeInfo source, ArrayList<AccessibilityNodeInfo> candidates) {
+        if (source == null || !source.isVisibleToUser()) return;
+        AccessibilityNodeInfo node = source;
+        for (int depth = 0; node != null && depth < 6; depth++, node = node.getParent()) {
+            Rect bounds = new Rect(); node.getBoundsInScreen(bounds);
+            if (node.isClickable() && node.isEnabled() && node.isVisibleToUser() && bounds.width() > 0 && bounds.height() > 0
+                    && bounds.height() < getResources().getDisplayMetrics().heightPixels * 0.75
+                    && bounds.bottom > 0 && bounds.top < getResources().getDisplayMetrics().heightPixels
+                    && !containsAdMarker(node, 0)) {
+                if (!candidates.contains(node)) candidates.add(node);
+                break;
+            }
+        }
+    }
+
+    private void collectVideoDescriptions(AccessibilityNodeInfo node, ArrayList<AccessibilityNodeInfo> candidates, int[] visited, int depth) {
+        if (node == null || depth > 30 || visited[0]++ >= 800 || !node.isVisibleToUser()) return;
+        CharSequence description = node.getContentDescription();
+        if (description != null && YouTubeDescriptionPolicy.isVideoCard(description.toString())) addVideoTarget(node, candidates);
+        for (int i = 0; i < node.getChildCount(); i++) collectVideoDescriptions(node.getChild(i), candidates, visited, depth + 1);
     }
 
     private boolean containsAdMarker(AccessibilityNodeInfo node, int depth) {

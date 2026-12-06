@@ -2,6 +2,14 @@ plugins {
     id("com.android.application")
 }
 
+// Optional stable release signing. The keystore and passwords are supplied at build
+// time, never checked into the repository. Without them we build only the debug APK.
+def signingEnv = ["NEO_RELEASE_STORE_FILE", "NEO_RELEASE_STORE_PASSWORD", "NEO_RELEASE_KEY_ALIAS", "NEO_RELEASE_KEY_PASSWORD"]
+def signingValues = signingEnv.collect { System.getenv(it) }
+def anySigning = signingValues.any { it != null && !it.isEmpty() }
+def allSigning = signingValues.every { it != null && !it.isEmpty() }
+if (anySigning && !allSigning) throw new GradleException("All NEO_RELEASE signing values must be configured together.")
+
 android {
     namespace = "com.jarvis.banglaai"
     compileSdk = 34
@@ -10,13 +18,25 @@ android {
         applicationId = "com.jarvis.banglaai"
         minSdk = 24
         targetSdk = 34
-        versionCode = 11
-        versionName = "1.10.0"
+        versionCode = 12
+        versionName = "1.11.0"
+    }
+
+    signingConfigs {
+        if (allSigning) {
+            stableRelease {
+                storeFile file(System.getenv("NEO_RELEASE_STORE_FILE"))
+                storePassword System.getenv("NEO_RELEASE_STORE_PASSWORD")
+                keyAlias System.getenv("NEO_RELEASE_KEY_ALIAS")
+                keyPassword System.getenv("NEO_RELEASE_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         release {
             minifyEnabled = false
+            if (allSigning) signingConfig = signingConfigs.stableRelease
         }
         debug {
             debuggable = true

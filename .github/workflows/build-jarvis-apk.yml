@@ -6,6 +6,9 @@ on:
       - "**"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
@@ -40,9 +43,25 @@ jobs:
 
       - name: Assemble Android APK (No Computer Required)
         working-directory: android-jarvis
+        env:
+          NEO_RELEASE_KEYSTORE_B64: ${{ secrets.NEO_RELEASE_KEYSTORE_B64 }}
+          NEO_RELEASE_STORE_PASSWORD: ${{ secrets.NEO_RELEASE_STORE_PASSWORD }}
+          NEO_RELEASE_KEY_ALIAS: ${{ secrets.NEO_RELEASE_KEY_ALIAS }}
+          NEO_RELEASE_KEY_PASSWORD: ${{ secrets.NEO_RELEASE_KEY_PASSWORD }}
         run: |
           set -o pipefail
-          gradle testDebugUnitTest assembleDebug --no-daemon 2>&1 | tee "$RUNNER_TEMP/jarvis-gradle-build.log"
+          tasks=(testDebugUnitTest assembleDebug)
+          if [ -n "$NEO_RELEASE_KEYSTORE_B64$NEO_RELEASE_STORE_PASSWORD$NEO_RELEASE_KEY_ALIAS$NEO_RELEASE_KEY_PASSWORD" ]; then
+            if [ -z "$NEO_RELEASE_KEYSTORE_B64" ] || [ -z "$NEO_RELEASE_STORE_PASSWORD" ] || [ -z "$NEO_RELEASE_KEY_ALIAS" ] || [ -z "$NEO_RELEASE_KEY_PASSWORD" ]; then
+              echo "::error::All four NEO_RELEASE signing secrets are required."
+              exit 1
+            fi
+            umask 077
+            export NEO_RELEASE_STORE_FILE="$RUNNER_TEMP/neo-release.jks"
+            printf '%s' "$NEO_RELEASE_KEYSTORE_B64" | base64 --decode > "$NEO_RELEASE_STORE_FILE"
+            tasks+=(assembleRelease)
+          fi
+          gradle "${tasks[@]}" --no-daemon 2>&1 | tee "$RUNNER_TEMP/jarvis-gradle-build.log"
 
       - name: Report Android build errors
         if: failure()
@@ -51,9 +70,27 @@ jobs:
             python3 -c 'import os, pathlib; p = pathlib.Path(os.environ["RUNNER_TEMP"]) / "jarvis-gradle-build.log"; text = "\n".join(p.read_text(errors="replace").splitlines()[-80:]); print("::error title=Android build failed::" + text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"))'
           fi
 
+      - name: Validate optional signing with a disposable test key
+        if: ${{ hashFiles('android-jarvis/app/build/outputs/apk/release/app-release.apk') == '' }}
+        working-directory: android-jarvis
+        run: |
+          keytool -genkeypair -keystore "$RUNNER_TEMP/ci-test-only.jks" -storepass android -keypass android -alias ci-test-only -keyalg RSA -keysize 2048 -validity 1 -dname "CN=Disposable CI Test" > /dev/null 2>&1
+          export NEO_RELEASE_STORE_FILE="$RUNNER_TEMP/ci-test-only.jks"
+          export NEO_RELEASE_STORE_PASSWORD=android NEO_RELEASE_KEY_ALIAS=ci-test-only NEO_RELEASE_KEY_PASSWORD=android
+          gradle assembleRelease --no-daemon
+          rm -f app/build/outputs/apk/release/app-release.apk
+
       - name: Upload Downloadable Android APK
         uses: actions/upload-artifact@v4
         with:
           name: Jarvis-AI-Assistant-APK
           path: android-jarvis/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
+
+      - name: Upload stable signed release APK when configured
+        if: ${{ hashFiles('android-jarvis/app/build/outputs/apk/release/app-release.apk') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Neo-Stable-Signed-Release-APK
+          path: android-jarvis/app/build/outputs/apk/release/app-release.apk
           retention-days: 30

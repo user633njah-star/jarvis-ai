@@ -150,3 +150,19 @@ test('unresolved video numbers are not treated as an automatic search', async ()
   assert.equal(hasUnresolvedVideoOrdinal('তিন নাম্বার গান চালু করো'), false);
   assert.equal(hasUnresolvedVideoOrdinal('নোরা ফাতেহির গান চালু করো'), false);
 });
+
+test('result aliases route to visible YouTube results without guessing an artist', () => {
+  assert.equal(getVisibleYouTubePosition('দুই নাম্বার রেজাল্ট ওপেন করো'), 2);
+  assert.equal(getVisibleYouTubePosition('তিন নম্বর রেজাল্টটি খোলো'), 3);
+  assert.equal(getVisibleYouTubePosition('প্রথম রেজাল্ট চালু করো'), 1);
+  assert.equal(getVisibleYouTubePosition('নোরা ফাতেহির তিন নাম্বার রেজাল্ট চালু করো'), 0);
+});
+
+test('Facebook section navigation requires an explicit command and self profile', async () => {
+  const { parseFacebookSection } = await import('../assets/js/voice-session.js');
+  assert.equal(parseFacebookSection('নোটিফিকেশন বাটনে যাও'), 'notifications');
+  assert.equal(parseFacebookSection('ফেসবুকে গিয়ে আমার প্রোফাইল ওপেন করো'), 'profile');
+  assert.equal(parseFacebookSection('আমার প্রোফাইল খোলো'), 'profile');
+  assert.equal(parseFacebookSection('অন্যের প্রোফাইল খোলো'), null);
+  assert.equal(parseFacebookSection('প্রোফাইল খুলতে পারবে?'), null);
+});

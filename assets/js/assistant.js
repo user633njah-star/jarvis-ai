@@ -16,7 +16,7 @@ import {
   searchPlayableMusic,
   askSmartAI
 } from "./assistant-brain.js";
-import { createVoiceSession, extractYouTubeQuery, getVisibleYouTubePosition, getScreenReadMode, parseScreenScroll, parseScreenButtonClick, parseSystemNavigation, parseMessengerNavigation, parseSocialAppLaunch, hasUnresolvedVideoOrdinal } from "./voice-session.js";
+import { createVoiceSession, extractYouTubeQuery, getVisibleYouTubePosition, getScreenReadMode, parseScreenScroll, parseScreenButtonClick, parseSystemNavigation, parseMessengerNavigation, parseSocialAppLaunch, hasUnresolvedVideoOrdinal, parseFacebookSection } from "./voice-session.js";
 
 // ============================================================================
 // MAIN ASSISTANT CONTROLLER (Voice + Actions + Native Android Bridge + UI)
@@ -384,6 +384,11 @@ window.onAndroidVoiceResult = async function (spokenText) {
 window.onAndroidVoiceSessionEnded = function () {
   phoneSessionGeneration++;
   voiceSession.clear();
+};
+
+// Native action results are shown as well as spoken; no screen contents are included.
+window.onNativeActionResult = (message) => {
+  if (message) appendBotMessage(String(message), "", "Android কাজের ফল");
 };
 
 // ----------------------------------------------------------------------------
@@ -802,6 +807,35 @@ export async function handleUserCommand(rawInput, { current = () => true, phoneS
 
   const lower = text.toLowerCase();
 
+  // Explicit navigation is handled locally rather than interpreted as a chat question.
+  if (/মেসেঞ্জার|messenger|मैसेंजर/i.test(text) && /পাঠা|লিখে|লিখো|লেখো|send|compose|reply|भेज|लिख/i.test(text)) {
+    const reply = "Messenger-এ মেসেজ লেখা বা পাঠানো এই নির্দেশে সমর্থিত নয়। নিজে পাঠান।";
+    appendBotMessage(reply); speakBangla(reply); return;
+  }
+  const facebookSection = parseFacebookSection(text);
+  if (facebookSection) {
+    if (hasAndroidBridge() && typeof window.JarvisAndroid.openFacebookSection === "function") {
+      appendBotMessage("Facebook-এর দৃশ্যমান অপশনটি পরীক্ষা করছি।");
+      window.JarvisAndroid.openFacebookSection(facebookSection);
+    } else {
+      const reply = "Facebook অপশন বাছতে Android APK ও Accessibility চালু করতে হবে।";
+      appendBotMessage(reply); speakBangla(reply);
+    }
+    return;
+  }
+  const messagesTarget = parseMessengerNavigation(text);
+  if (messagesTarget) {
+    if (hasAndroidBridge() && typeof window.JarvisAndroid.openFacebookMessages === "function") {
+      appendBotMessage("মেসেজ অপশনটি পরীক্ষা করছি।");
+      window.JarvisAndroid.openFacebookMessages(messagesTarget === "messenger");
+    } else {
+      const reply = "এই কাজের জন্য Android APK এবং Facebook-এ Accessibility প্রয়োজন।";
+      appendBotMessage(reply); speakBangla(reply);
+    }
+    return;
+  }
+
+
   // Explicit screen requests are handled on-device, never forwarded to cloud AI.
   const screenMode = getScreenReadMode(text);
   const scrollDirection = parseScreenScroll(text);
@@ -816,23 +850,6 @@ export async function handleUserCommand(rawInput, { current = () => true, phoneS
       appendBotMessage("দৃশ্যমান স্ক্রিনে আপনার নির্দেশটি পরীক্ষা করছি।");
       const action = screenMode ? "read:" + screenMode : scrollDirection ? "scroll:" + scrollDirection : navigation ? "global:" + navigation : "click";
       window.JarvisAndroid.performScreenAction(action, buttonClick?.label || "");
-    }
-    return;
-  }
-
-  // Explicit navigation is handled locally rather than interpreted as a chat question.
-  if (/মেসেঞ্জার|messenger|मैसेंजर/i.test(text) && /পাঠা|লিখে|লিখো|লেখো|send|compose|reply|भेज|लिख/i.test(text)) {
-    const reply = "Messenger-এ মেসেজ লেখা বা পাঠানো এই নির্দেশে সমর্থিত নয়। নিজে পাঠান।";
-    appendBotMessage(reply); speakBangla(reply); return;
-  }
-  const messagesTarget = parseMessengerNavigation(text);
-  if (messagesTarget) {
-    if (hasAndroidBridge() && typeof window.JarvisAndroid.openFacebookMessages === "function") {
-      appendBotMessage("মেসেজ অপশনটি পরীক্ষা করছি।");
-      window.JarvisAndroid.openFacebookMessages(messagesTarget === "messenger");
-    } else {
-      const reply = "এই কাজের জন্য Android APK এবং Facebook-এ Accessibility প্রয়োজন।";
-      appendBotMessage(reply); speakBangla(reply);
     }
     return;
   }
@@ -1423,6 +1440,18 @@ function bindEvents() {
       document.querySelector('[data-tab-target="panelChat"]')?.click();
     }
   });
+  document.getElementById("checkAccessibilityBtn")?.addEventListener("click", () => {
+    const status = document.getElementById("accessibilityStatus");
+    if (!status) return;
+    if (!hasAndroidBridge() || typeof window.JarvisAndroid.isAccessibilityConnected !== "function") {
+      status.textContent = "এই পরীক্ষা শুধু নতুন Android APK-তে পাওয়া যাবে।";
+    } else {
+      status.textContent = window.JarvisAndroid.isAccessibilityConnected()
+        ? "নিও Accessibility সংযুক্ত আছে। অন্য অ্যাপের স্ক্রিনে কাজ করলে ফলাফল চ্যাটে দেখা যাবে।"
+        : "নিও Accessibility সংযুক্ত নেই। সেটিংস খুলে নিও চালু করুন।";
+    }
+  });
+
   document.getElementById("openAccessibilitySettingsBtn")?.addEventListener("click", () => {
     if (hasAndroidBridge() && typeof window.JarvisAndroid.openAccessibilitySettings === "function") {
       window.JarvisAndroid.openAccessibilitySettings();

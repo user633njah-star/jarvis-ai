@@ -9,6 +9,7 @@ public class FacebookMessageLabelPolicyTest {
         assertTrue(FacebookMessageLabelPolicy.matches("Messages"));
         assertTrue(FacebookMessageLabelPolicy.matches("মেসেঞ্জার"));
         assertTrue(FacebookMessageLabelPolicy.matches("মেসেজ"));
+        assertTrue(FacebookMessageLabelPolicy.matches("Messages, 3 unread"));
         assertFalse(FacebookMessageLabelPolicy.matches("Send message"));
         assertFalse(FacebookMessageLabelPolicy.matches("Delete message"));
         assertFalse(FacebookMessageLabelPolicy.matches("Reply to message"));

@@ -351,6 +351,11 @@ public class MainActivity extends AppCompatActivity {
             .show();
     }
 
+    private void reportAction(String message) {
+        if (webView != null) webView.evaluateJavascript("window.onNativeActionResult && window.onNativeActionResult(" + JSONObject.quote(message) + ");", null);
+        speakResponse(message);
+    }
+
     private void speakResponse(String text) {
         if (tts == null || text == null || text.trim().isEmpty()) {
             if (processingFinished) FloatingReactorService.commandFinished();
@@ -548,7 +553,7 @@ public class MainActivity extends AppCompatActivity {
         @JavascriptInterface
         public void playVisibleYouTubeResult(int position) {
             runOnUiThread(() -> {
-                speakResponse(JarvisAccessibilityService.playVisibleYouTubeResult(position));
+                reportAction(JarvisAccessibilityService.playVisibleYouTubeResult(position));
             });
         }
 
@@ -566,11 +571,11 @@ public class MainActivity extends AppCompatActivity {
                     if (launch == null) continue;
                     try {
                         startActivity(launch);
-                        speakResponse(label + " খোলার অনুরোধ পাঠিয়েছি।");
+                        reportAction(label + " খোলার অনুরোধ পাঠিয়েছি।");
                         return;
                     } catch (RuntimeException ignored) { }
                 }
-                speakResponse(label + " অ্যাপ খুঁজে পাওয়া যায়নি বা খোলা যায়নি।");
+                reportAction(label + " অ্যাপ খুঁজে পাওয়া যায়নি বা খোলা যায়নি।");
             });
         }
 
@@ -578,23 +583,31 @@ public class MainActivity extends AppCompatActivity {
         public void openFacebookMessages(boolean explicitMessenger) {
             runOnUiThread(() -> {
                 if (JarvisAccessibilityService.isFacebookVisible()) {
-                    speakResponse(JarvisAccessibilityService.openFacebookMessages());
+                    reportAction(JarvisAccessibilityService.openFacebookMessages());
                     return;
                 }
                 if (explicitMessenger) {
                     Intent launch = getPackageManager().getLaunchIntentForPackage("com.facebook.orca");
                     if (launch != null) {
-                        try { startActivity(launch); speakResponse("Messenger খোলার অনুরোধ পাঠিয়েছি।"); return; }
+                        try { startActivity(launch); reportAction("Messenger খোলার অনুরোধ পাঠিয়েছি।"); return; }
                         catch (RuntimeException ignored) { }
                     }
-                    speakResponse("Messenger অ্যাপ খুঁজে পাওয়া যায়নি বা খোলা যায়নি।");
+                    reportAction("Messenger অ্যাপ খুঁজে পাওয়া যায়নি বা খোলা যায়নি।");
                 } else {
-                    speakResponse(JarvisAccessibilityService.isConnected()
+                    reportAction(JarvisAccessibilityService.isConnected()
                         ? "আগে Facebook খুলে মেসেজ অপশন খুলতে বলুন।"
                         : "Facebook-এর মেসেজ অপশন খুলতে আগে নিওর Accessibility চালু করুন।");
                 }
             });
         }
+
+        @JavascriptInterface
+        public void openFacebookSection(String section) {
+            runOnUiThread(() -> reportAction(JarvisAccessibilityService.openFacebookSection(section)));
+        }
+
+        @JavascriptInterface
+        public boolean isAccessibilityConnected() { return JarvisAccessibilityService.isConnected(); }
 
         @JavascriptInterface
         public void playFirstVisibleYouTube() {
