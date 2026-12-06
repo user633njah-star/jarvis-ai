@@ -1,0 +1,30 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createVoiceSession, extractYouTubeQuery } from '../assets/js/voice-session.js';
+
+test('queues voice commands until explicit approval', () => {
+  const session = createVoiceSession();
+  assert.deepEqual(session.accept('তুমি কি করতে হবে শোনো'), { type: 'ready' });
+  assert.deepEqual(session.accept('ইউটিউব ওপেন করে রোমান্টিক গান চালু করো'), { type: 'queued', count: 1 });
+  assert.deepEqual(session.accept('ফেসবুক ওপেন করো'), { type: 'queued', count: 2 });
+  assert.deepEqual(session.accept('এই কাজগুলো করো'), { type: 'execute', commands: ['ইউটিউব ওপেন করে রোমান্টিক গান চালু করো', 'ফেসবুক ওপেন করো'] });
+  assert.deepEqual(session.accept('কাজগুলো করো'), { type: 'execute', commands: [] });
+});
+
+test('cancel and timeout clear pending instructions', () => {
+  const session = createVoiceSession();
+  session.accept('ইউটিউব খোলো');
+  assert.equal(session.accept('বাতিল').type, 'cancel');
+  assert.deepEqual(session.accept('এখন কাজগুলো করো').commands, []);
+  session.accept('ইউটিউব খোলো');
+  session.clear();
+  assert.deepEqual(session.accept('কাজগুলো করো').commands, []);
+});
+
+test('extract artist or category without treating command words as search terms', () => {
+  assert.equal(extractYouTubeQuery('ইউটিউব ওপেন কর ও একটি নোরা ফাতির একটি গান চালু কর'), 'নোরা ফাতির');
+  assert.equal(extractYouTubeQuery('ইউটিউব ওপেন করে রোমান্টিক গান চালু করো'), 'রোমান্টিক');
+  assert.equal(extractYouTubeQuery('শংকর গান চালু করো'), 'শংকর');
+  assert.equal(extractYouTubeQuery('play arijit singh song'), 'arijit singh');
+  assert.equal(extractYouTubeQuery('ইউটিউবে একটি গান চালু করো'), '');
+});

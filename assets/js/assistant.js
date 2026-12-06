@@ -16,6 +16,7 @@ import {
   searchPlayableMusic,
   askSmartAI
 } from "./assistant-brain.js";
+import { createVoiceSession, extractYouTubeQuery } from "./voice-session.js";
 
 // ============================================================================
 // MAIN ASSISTANT CONTROLLER (Voice + Actions + Native Android Bridge + UI)
@@ -26,6 +27,7 @@ const chatHistory = [];
 let recognition = null;
 let isListening = false;
 let deferredInstallPrompt = null;
+const voiceSession = createVoiceSession();
 
 // Screen Action Watching State
 let isWatchingScreen = false;
@@ -343,12 +345,33 @@ function toggleVoiceListening() {
   }
 }
 
-// Callback hook for Native Android APK voice recognition
-window.onAndroidVoiceResult = function (spokenText) {
-  if (spokenText && spokenText.trim()) {
-    els.userInput.value = spokenText;
-    handleUserCommand(spokenText.trim());
+// Native voice commands are queued; nothing runs until an explicit go-ahead.
+window.onAndroidVoiceResult = async function (spokenText) {
+  const result = voiceSession.accept(spokenText);
+  if (result.type === "queued") {
+    appendUserMessage(spokenText);
+    const status = `তালিকায় ${result.count}টি কাজ। আরও বলুন বা বলুন: কাজগুলো করো`;
+    showFloatingHud(status, 4500);
+    appendBotMessage(status);
+    window.JarvisAndroid?.showVoiceStatus(status);
+  } else if (result.type === "ready") {
+    showFloatingHud("বলুন, আমি শুনছি। শেষে বলুন: কাজগুলো করো", 4500);
+    window.JarvisAndroid?.showVoiceStatus("বলুন, আমি শুনছি। শেষে বলুন: কাজগুলো করো");
+  } else if (result.type === "cancel") {
+    window.JarvisAndroid?.stopVoiceRecognition();
+    appendBotMessage("ভয়েস তালিকা বাতিল করেছি।");
+  } else if (result.type === "execute") {
+    window.JarvisAndroid?.stopVoiceRecognition();
+    if (!result.commands.length) {
+      appendBotMessage("তালিকায় কোনো কাজ নেই। আবার রিয়্যাক্টরে ট্যাপ করে কাজ বলুন।");
+      return;
+    }
+    appendBotMessage(`আপনার অনুমতি পেয়েছি। তালিকায় ${result.commands.length}টি নির্দেশ আছে; ক্রমানুসারে চেষ্টা করছি।`);
+    for (const command of result.commands) await handleUserCommand(command);
   }
+};
+window.onAndroidVoiceSessionEnded = function () {
+  voiceSession.clear();
 };
 
 // ----------------------------------------------------------------------------
@@ -492,7 +515,7 @@ function parseWhatsAppIntent(text) {
 function parseMusicIntent(text) {
   const lower = text.toLowerCase();
   const isSongCmd =
-    ((lower.includes("গান") || lower.includes("গজল") || lower.includes("নাশিদ") || lower.includes("মিউজিক") || lower.includes("song") || lower.includes("music")) &&
+    ((lower.includes("গান") || lower.includes("গজল") || lower.includes("নাশিদ") || lower.includes("মিউজিক") || lower.includes("ভিডিও") || lower.includes("video") || lower.includes("song") || lower.includes("music")) &&
       (lower.includes("চালু") || lower.includes("বাজাও") || lower.includes("প্লে") || lower.includes("শোনাও") || lower.includes("play") || lower.includes("দাও"))) ||
     lower.startsWith("play ");
 
@@ -896,48 +919,30 @@ export async function handleUserCommand(rawInput) {
     return;
   }
 
-  // 4. Music / Song Player Automation
+  // 4. Search first, then open the first available video (or show search results).
   const musicQuery = parseMusicIntent(text);
   if (musicQuery) {
-    setReactorMode("thinking", "আপনার পছন্দের গান খুঁজছি ও চালু করছি...");
-    const song = await searchPlayableMusic(musicQuery);
-
-    if (hasAndroidBridge() && typeof window.JarvisAndroid.playYouTube === "function") {
-      window.JarvisAndroid.playYouTube(song.query);
+    const query = extractYouTubeQuery(musicQuery);
+    if (!query) {
+      const reply = "কোন শিল্পী বা কী ধরনের গান চান? নাম বা ক্যাটাগরিটি বলুন।";
+      appendBotMessage(reply);
+      speakBangla(reply);
+      return;
     }
-
-    let playerHtml = "";
-    if (song.videoId) {
-      playerHtml = `
-        <div class="action-card">
-          <div class="action-card-title">🎵 চালু হচ্ছে: ${escapeHtml(song.title)}</div>
-          <div class="yt-frame-wrap">
-            <iframe
-              src="https://www.youtube-nocookie.com/embed/${song.videoId}?autoplay=1&rel=0"
-              allow="autoplay; encrypted-media; picture-in-picture"
-              allowfullscreen>
-            </iframe>
-          </div>
-          <div class="action-btn-row">
-            <a class="act-btn youtube" href="${song.ytUrl}" target="_blank" rel="noopener">▶️ YouTube অ্যাপে শুনুন</a>
-          </div>
-        </div>`;
+    setReactorMode("thinking", "গান খুঁজছি...");
+    const searchQuery = /ভিডিও|video/i.test(text) ? query : `${query} গান`;
+    const song = await searchPlayableMusic(searchQuery);
+    const safeUrl = escapeHtml(song.ytUrl);
+    if (hasAndroidBridge() && typeof window.JarvisAndroid.openYouTubeResult === "function") {
+      window.JarvisAndroid.openYouTubeResult(song.query, song.videoId || "");
     } else {
-      playerHtml = `
-        <div class="action-card">
-          <div class="action-card-title">🎵 গান প্রস্তুত: "${escapeHtml(song.query)}"</div>
-          <div class="action-btn-row">
-            <a class="act-btn youtube" href="${song.ytUrl}" target="_blank" rel="noopener">▶️ YouTube-এ সরাসরি গানটি চালু করুন</a>
-          </div>
-        </div>`;
       window.open(song.ytUrl, "_blank", "noopener");
     }
-
     const reply = song.videoId
-      ? `বস, **"${song.title}"** গানটি খুঁজে পেয়েছি এবং এখানেই চালু করে দিয়েছি!`
-      : `বস, **"${song.query}"** গানটি YouTube-এ চালু করার জন্য রেডি করেছি!`;
-    appendBotMessage(reply, playerHtml, "মিউজিক ও ইউটিউব ইঞ্জিন");
-    speakBangla(`${song.query} গানটি চালু করছি বস।`);
+      ? `প্রথম পাওয়া ভিডিও **${song.title}** YouTube-এ খোলার চেষ্টা করছি।`
+      : `**${song.query}**-এর প্রথম ভিডিও পাওয়া যায়নি। সার্চ ফলাফল খুলছি; সেখান থেকে ভিডিও বেছে নিন।`;
+    const card = `<div class="action-card"><div class="action-card-title">🎵 ${escapeHtml(song.query)}</div><div class="action-btn-row"><a class="act-btn youtube" href="${safeUrl}" target="_blank" rel="noopener">▶️ YouTube-এ খুলুন</a></div></div>`;
+    appendBotMessage(reply, card, "মিউজিক ও ইউটিউব ইঞ্জিন");
     return;
   }
 

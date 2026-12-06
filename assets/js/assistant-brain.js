@@ -434,9 +434,8 @@ export async function fetchLiveWeather(text, brain) {
 // Song / Music / YouTube Search Engine
 // ----------------------------------------------------------------------------
 export async function searchPlayableMusic(songQuery) {
-  const cleanQuery = songQuery
-    .replace(/এই গানটা|গানটা|গানটি|গান|চালু কর|চালু করো|বাজাও|প্লে করো|প্লে কর|শোনাও|play|song|music/gi, "")
-    .trim() || "Bangla Hit Song";
+  const cleanQuery = String(songQuery || "").trim();
+  if (!cleanQuery) throw new Error("A search query is required");
 
   // Try Piped public API to get a direct embeddable YouTube videoId without API key
   const pipedInstances = [

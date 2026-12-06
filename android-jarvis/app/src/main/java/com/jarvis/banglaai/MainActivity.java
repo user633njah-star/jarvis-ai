@@ -26,6 +26,8 @@ import androidx.core.content.ContextCompat;
 import androidx.webkit.WebViewAssetLoader;
 import java.util.ArrayList;
 import java.util.Locale;
+import org.json.JSONObject;
+import android.widget.Toast;
 
 public class MainActivity extends AppCompatActivity {
 
@@ -36,6 +38,25 @@ public class MainActivity extends AppCompatActivity {
 
     private WebView webView;
     private TextToSpeech tts;
+
+
+    public static boolean isVoiceReady() {
+        return activeInstance != null && activeInstance.webView != null;
+    }
+
+    public static void deliverVoice(String text) {
+        MainActivity activity = activeInstance;
+        if (activity == null || activity.webView == null) return;
+        activity.runOnUiThread(() -> activity.webView.evaluateJavascript(
+            "window.onAndroidVoiceResult && window.onAndroidVoiceResult(" + JSONObject.quote(text) + ");", null));
+    }
+
+    public static void voiceSessionEnded() {
+        MainActivity activity = activeInstance;
+        if (activity == null || activity.webView == null) return;
+        activity.runOnUiThread(() -> activity.webView.evaluateJavascript(
+            "window.onAndroidVoiceSessionEnded && window.onAndroidVoiceSessionEnded();", null));
+    }
 
     public static void notifyWatchedStepFromAccessibility(final String pkg, final String query) {
         if (activeInstance != null && activeInstance.webView != null) {
@@ -139,13 +160,9 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void startVoicePromptNow() {
-        try {
-            Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "bn-BD");
-            intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "জারভিস শুনছে... কমান্ড দিন বস!");
-            startActivityForResult(intent, REQ_VOICE);
-        } catch (Exception ignored) {}
+        if (!FloatingReactorService.startListening()) {
+            Toast.makeText(this, "আগে ফ্লোটিং রিয়্যাক্টর চালু করুন এবং ওভারলে অনুমতি দিন", Toast.LENGTH_LONG).show();
+        }
     }
 
     public class JarvisNativeBridge {
@@ -160,6 +177,41 @@ public class MainActivity extends AppCompatActivity {
         @JavascriptInterface
         public void startVoiceRecognition() {
             runOnUiThread(MainActivity.this::startVoicePromptNow);
+        }
+
+        @JavascriptInterface
+        public void showVoiceStatus(String status) {
+            runOnUiThread(() -> Toast.makeText(MainActivity.this, status, Toast.LENGTH_SHORT).show());
+        }
+
+        @JavascriptInterface
+        public void stopVoiceRecognition() {
+            runOnUiThread(FloatingReactorService::stopListening);
+        }
+
+        @JavascriptInterface
+        public void openYouTubeResult(String query, String videoId) {
+            runOnUiThread(() -> {
+                if (query == null || query.trim().isEmpty()) return;
+                Intent intent;
+                if (videoId != null && videoId.matches("[A-Za-z0-9_-]{11}")) {
+                    intent = new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=" + videoId));
+                } else {
+                    intent = new Intent(Intent.ACTION_SEARCH);
+                    intent.putExtra(SearchManager.QUERY, query);
+                }
+                intent.setPackage("com.google.android.youtube");
+                try {
+                    startActivity(intent);
+                } catch (Exception ex) {
+                    Uri fallback = Uri.parse("https://www.youtube.com/results").buildUpon()
+                        .appendQueryParameter("search_query", query).build();
+                    try { startActivity(new Intent(Intent.ACTION_VIEW, fallback)); }
+                    catch (Exception ignored) {
+                        Toast.makeText(MainActivity.this, "YouTube খোলা যায়নি", Toast.LENGTH_LONG).show();
+                    }
+                }
+            });
         }
 
         @JavascriptInterface
@@ -255,8 +307,7 @@ public class MainActivity extends AppCompatActivity {
         if (requestCode == REQ_VOICE && resultCode == RESULT_OK && data != null) {
             ArrayList<String> matches = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
             if (matches != null && !matches.isEmpty()) {
-                String spoken = matches.get(0).replace("'", "\\'").replace("\n", " ");
-                webView.evaluateJavascript("window.onAndroidVoiceResult && window.onAndroidVoiceResult('" + spoken + "');", null);
+                deliverVoice(matches.get(0));
             }
         } else if (requestCode == REQ_OVERLAY_PERM) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)) {

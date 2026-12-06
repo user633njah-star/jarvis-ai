@@ -20,7 +20,8 @@ jobs:
 
       - name: Build Web & Neural Brain Assets
         run: |
-          npm install
+          npm ci
+          node --test tests/*.test.js
           npm run build
           mkdir -p android-jarvis/app/src/main/assets
           cp -r dist/* android-jarvis/app/src/main/assets/

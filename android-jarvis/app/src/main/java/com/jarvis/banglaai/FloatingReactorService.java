@@ -3,6 +3,16 @@ package com.jarvis.banglaai;
 import android.animation.ObjectAnimator;
 import android.animation.ValueAnimator;
 import android.app.Service;
+import android.Manifest;
+import android.content.pm.PackageManager;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
+import android.widget.Toast;
+import java.util.ArrayList;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
@@ -21,7 +31,129 @@ public class FloatingReactorService extends Service {
 
     private WindowManager windowManager;
     private FrameLayout bubbleContainer;
-    private ObjectAnimator bobAnimator;
+    private ValueAnimator bobAnimator;
+    private TextView coreText;
+    private SpeechRecognizer recognizer;
+    private boolean listening;
+    private long listenDeadline;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private static FloatingReactorService instance;
+
+    public static boolean startListening() {
+        if (instance == null) return false;
+        instance.beginListening();
+        return true;
+    }
+
+    public static void stopListening() {
+        if (instance != null) instance.finishListening(false);
+    }
+
+    private void beginListening() {
+        if (listening) { finishListening(true); return; }
+        if (!MainActivity.isVoiceReady()) {
+            Toast.makeText(this, "প্রথমে জারভিস অ্যাপ খুলুন", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            Toast.makeText(this, "জারভিস অ্যাপে মাইক্রোফোন অনুমতি দিন", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            Toast.makeText(this, "এই ফোনে ভয়েস শনাক্তকারী পাওয়া যায়নি", Toast.LENGTH_LONG).show();
+            return;
+        }
+        try {
+            recognizer = SpeechRecognizer.createSpeechRecognizer(this);
+            recognizer.setRecognitionListener(new RecognitionListener() {
+                public void onReadyForSpeech(Bundle params) { }
+                public void onBeginningOfSpeech() { }
+                public void onRmsChanged(float rmsdB) { }
+                public void onBufferReceived(byte[] buffer) { }
+                public void onEndOfSpeech() { }
+                public void onPartialResults(Bundle partialResults) { }
+                public void onEvent(int eventType, Bundle params) { }
+                public void onResults(Bundle results) {
+                    if (!listening) return;
+                    ArrayList<String> phrases = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                    if (phrases != null && !phrases.isEmpty()) MainActivity.deliverVoice(phrases.get(0));
+                    scheduleNext();
+                }
+                public void onError(int error) {
+                    if (!listening) return;
+                    if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                        scheduleNext();
+                    } else {
+                        Toast.makeText(FloatingReactorService.this,
+                            "ভয়েস শোনা বন্ধ হয়েছে। মাইক্রোফোন ও ইন্টারনেট পরীক্ষা করে আবার ট্যাপ করুন।", Toast.LENGTH_LONG).show();
+                        finishListening(true);
+                    }
+                }
+            });
+            listening = true;
+            listenDeadline = System.currentTimeMillis() + 90000;
+            long deadline = listenDeadline;
+            handler.postDelayed(() -> {
+                if (listening && listenDeadline == deadline) {
+                    Toast.makeText(this, "শোনার সময় শেষ; আবার ট্যাপ করুন", Toast.LENGTH_LONG).show();
+                    finishListening(true);
+                }
+            }, 90000);
+            coreText.setText("🎙");
+            bobAnimator.cancel();
+            coreText.setTranslationY(0f);
+            bobAnimator = ValueAnimator.ofFloat(0.8f, 1.15f);
+            bobAnimator.addUpdateListener(animation -> {
+                float scale = (float) animation.getAnimatedValue();
+                coreText.setScaleX(scale);
+                coreText.setScaleY(scale);
+            });
+            bobAnimator.setDuration(600);
+            bobAnimator.setRepeatMode(ValueAnimator.REVERSE);
+            bobAnimator.setRepeatCount(ValueAnimator.INFINITE);
+            bobAnimator.start();
+            Toast.makeText(this, "শুনছি। কাজ বলুন, শেষে বলুন: কাজগুলো করো", Toast.LENGTH_LONG).show();
+            listenNext();
+        } catch (Exception ex) {
+            Toast.makeText(this, "ভয়েস শুরু করা যায়নি। অ্যাপ খুলে আবার চেষ্টা করুন।", Toast.LENGTH_LONG).show();
+            finishListening(true);
+        }
+    }
+
+    private void scheduleNext() {
+        handler.postDelayed(this::listenNext, 500);
+    }
+
+    private void listenNext() {
+        if (!listening) return;
+        if (System.currentTimeMillis() >= listenDeadline) {
+            Toast.makeText(this, "শোনার সময় শেষ; আবার ট্যাপ করুন", Toast.LENGTH_LONG).show();
+            finishListening(true);
+            return;
+        }
+        try {
+            Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "bn-BD");
+            intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false);
+            recognizer.startListening(intent);
+        } catch (Exception ex) {
+            Toast.makeText(this, "ভয়েস শুরু করা যায়নি", Toast.LENGTH_LONG).show();
+            finishListening(true);
+        }
+    }
+
+    private void finishListening(boolean discard) {
+        listening = false;
+        if (recognizer != null) {
+            recognizer.cancel();
+            recognizer.destroy();
+            recognizer = null;
+        }
+        if (coreText != null) { coreText.setText("⚡"); coreText.setScaleX(1f); coreText.setScaleY(1f); }
+        if (bobAnimator != null) bobAnimator.cancel();
+        if (discard) MainActivity.voiceSessionEnded();
+    }
 
     @Override
     public IBinder onBind(Intent intent) {
@@ -36,6 +168,7 @@ public class FloatingReactorService extends Service {
             return;
         }
 
+        instance = this;
         windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
 
         bubbleContainer = new FrameLayout(this);
@@ -48,7 +181,7 @@ public class FloatingReactorService extends Service {
         orbBg.setGradientRadius(sizePx * 0.6f);
         orbBg.setStroke(Math.round(2.5f * getResources().getDisplayMetrics().density), Color.parseColor("#00F0FF"));
 
-        TextView coreText = new TextView(this);
+        coreText = new TextView(this);
         coreText.setText("⚡");
         coreText.setTextSize(22);
         coreText.setGravity(Gravity.CENTER);
@@ -109,10 +242,7 @@ public class FloatingReactorService extends Service {
 
                     case MotionEvent.ACTION_UP:
                         if (!dragged) {
-                            Intent openVoice = new Intent(FloatingReactorService.this, MainActivity.class);
-                            openVoice.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-                            openVoice.putExtra("AUTO_LISTEN", true);
-                            startActivity(openVoice);
+                            beginListening();
                         }
                         return true;
                 }
@@ -125,6 +255,8 @@ public class FloatingReactorService extends Service {
 
     @Override
     public void onDestroy() {
+        finishListening(true);
+        instance = null;
         super.onDestroy();
         if (bobAnimator != null) bobAnimator.cancel();
         if (bubbleContainer != null && windowManager != null) {
