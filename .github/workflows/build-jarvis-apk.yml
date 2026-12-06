@@ -39,7 +39,16 @@ jobs:
 
       - name: Assemble Android APK (No Computer Required)
         working-directory: android-jarvis
-        run: gradle assembleDebug --no-daemon
+        run: |
+          set -o pipefail
+          gradle assembleDebug --no-daemon 2>&1 | tee "$RUNNER_TEMP/jarvis-gradle-build.log"
+
+      - name: Report Android build errors
+        if: failure()
+        run: |
+          if [ -f "$RUNNER_TEMP/jarvis-gradle-build.log" ]; then
+            python3 -c 'import os, pathlib; p = pathlib.Path(os.environ["RUNNER_TEMP"]) / "jarvis-gradle-build.log"; text = "\n".join(p.read_text(errors="replace").splitlines()[-80:]); print("::error title=Android build failed::" + text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"))'
+          fi
 
       - name: Upload Downloadable Android APK
         uses: actions/upload-artifact@v4
