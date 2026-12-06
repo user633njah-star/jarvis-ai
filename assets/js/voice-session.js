@@ -53,8 +53,34 @@ export function isFirstYouTubeResultRequest(text) {
   return getVisibleYouTubePosition(text) === 1;
 }
 
-// Only an explicit instruction to read the currently visible screen.
-export function isScreenReadRequest(text) {
+// Explicit, bounded screen requests only; never send screen contents to an AI provider.
+export function getScreenReadMode(text) {
   const input = String(text || "").toLowerCase();
-  return /স্ক্রিন|স্ক্রীন|screen|स्क्रीन|पर्दे/.test(input) && /পড়|পড়|read|पढ़/.test(input);
+  if (!/স্ক্রিন|স্ক্রীন|screen|स्क्रीन|पर्दे/.test(input)) return null;
+  if (!/পড়|পড়|শোনাও|বলো|বলুন|বলে|নাম বল|কি কি|কী কী|read|tell|list|what|पढ़|बताओ|बताएं/.test(input)) return null;
+  if (/বাটন|বোতাম|button|बटन/.test(input)) return "buttons";
+  if (/গান|ভিডিও|song|video|गाना|गीत|वीडियो/.test(input)) return "songs";
+  return "text";
+}
+export function isScreenReadRequest(text) { return getScreenReadMode(text) !== null; }
+
+export function parseScreenScroll(text) {
+  const input = String(text || "").toLowerCase();
+  if (!/স্ক্রল|scroll|स्क्रॉल/.test(input)) return null;
+  if (/নিচে|নিচের|down|नीचे/.test(input)) return "down";
+  if (/উপরে|উপরের|up|ऊपर/.test(input)) return "up";
+  return null;
+}
+
+// A specific button and an explicit click verb are required. Empty label means
+// "this button"; native code resolves it only when the prior result was unique.
+export function parseScreenButtonClick(text) {
+  const input = String(text || "").trim().replace(/[।.!?]+$/g, "").trim();
+  if (!/ক্লিক|চাপ|click|press|tap|दबा|क्लिक/i.test(input) || !/বাটন|বোতাম|button|बटन/i.test(input)) return null;
+  if (/^(?:স্ক্রিনে\s*)?(?:এই|ওই|সেই|এটা|this|that|यह|इस)\s*(?:বাটন|বোতাম|button|बटन)/i.test(input)) return { label: "" };
+  let match = input.match(/^(?:স্ক্রিনে\s*)?(.+?)\s*(?:বাটন(?:ে|টা|টি)?|বোতাম(?:ে|টা|টি)?)\s*(?:এ|তে)?\s*(?:ক্লিক|চাপ)/i);
+  if (!match) match = input.match(/^(?:click|press|tap)\s+(?:the\s+)?(.+?)\s+button$/i);
+  if (!match) return null;
+  const label = match[1].trim().replace(/^["“']|["”']$/g, "").trim();
+  return label ? { label } : null;
 }

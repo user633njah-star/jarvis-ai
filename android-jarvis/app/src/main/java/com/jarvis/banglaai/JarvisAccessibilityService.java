@@ -178,6 +178,135 @@ public class JarvisAccessibilityService extends AccessibilityService {
         for (int i = 0; i < node.getChildCount(); i++) collectVisibleLabels(node.getChild(i), labels, visited, depth + 1);
     }
 
+    private String soleButtonLabel;
+    private String soleButtonPackage;
+    private long soleButtonExpiry;
+
+    private static String nodeLabel(AccessibilityNodeInfo node) {
+        CharSequence text = node.getText();
+        if (text == null || text.toString().trim().isEmpty()) text = node.getContentDescription();
+        if (text == null || text.toString().trim().isEmpty()) return "";
+        return text.toString().replaceAll("\\s+", " ").trim();
+    }
+
+    private static boolean safeNode(AccessibilityNodeInfo node) {
+        if (node == null || !node.isVisibleToUser() || !node.isEnabled() || node.isEditable() || node.isPassword()) return false;
+        CharSequence klass = node.getClassName();
+        return klass == null || !klass.toString().contains("EditText");
+    }
+
+    private void collectButtons(AccessibilityNodeInfo node, ArrayList<AccessibilityNodeInfo> out, int[] visited, int depth) {
+        if (node == null || depth > 30 || visited[0]++ >= 800 || out.size() >= 100) return;
+        if (!safeNode(node)) return;
+        String label = nodeLabel(node);
+        CharSequence klass = node.getClassName();
+        if (!label.isEmpty() && label.length() <= 180 && (node.isClickable() || (klass != null && klass.toString().contains("Button")))) out.add(node);
+        for (int i = 0; i < node.getChildCount(); i++) collectButtons(node.getChild(i), out, visited, depth + 1);
+    }
+
+    /** Returns spoken text; screen contents remain local and only requested labels are read. */
+    public static String describeScreen(String mode) {
+        JarvisAccessibilityService service = connected;
+        if (service == null) return "স্ক্রিন দেখতে আগে অ্যাক্সেসিবিলিটি সেটিংসে নিও চালু করুন।";
+        AccessibilityNodeInfo root = service.getRootInActiveWindow();
+        service.soleButtonLabel = null;
+        if (root == null) return "বর্তমান স্ক্রিন পড়া যাচ্ছে না।";
+        if ("buttons".equals(mode)) {
+            ArrayList<AccessibilityNodeInfo> nodes = new ArrayList<>();
+            service.collectButtons(root, nodes, new int[]{0}, 0);
+            LinkedHashSet<String> labels = new LinkedHashSet<>();
+            for (AccessibilityNodeInfo node : nodes) labels.add(nodeLabel(node));
+            if (labels.isEmpty()) return "এই স্ক্রিনে নামসহ কোনো দৃশ্যমান বাটন খুঁজে পাইনি।";
+            if (labels.size() == 1 && nodes.size() == 1 && root.getPackageName() != null) {
+                service.soleButtonLabel = labels.iterator().next();
+                service.soleButtonPackage = root.getPackageName().toString();
+                service.soleButtonExpiry = SystemClock.uptimeMillis() + 60000;
+            }
+            StringBuilder output = new StringBuilder("দৃশ্যমান বাটনগুলোর নাম: ");
+            int count = 0;
+            for (String label : labels) {
+                if (count++ >= 12 || output.length() + label.length() > 1200) break;
+                output.append(label).append("। ");
+            }
+            return output.append("কোন বাটন চাপতে হবে, নাম বলে নির্দেশ দিন।").toString();
+        }
+        if ("songs".equals(mode)) {
+            if (root.getPackageName() == null || !"com.google.android.youtube".contentEquals(root.getPackageName()))
+                return "এই অ্যাপে গানের নাম আলাদা করে চিনতে পারছি না। স্ক্রিনের লেখা পড়তে বলতে পারেন।";
+            List<AccessibilityNodeInfo> titles = root.findAccessibilityNodeInfosByViewId("com.google.android.youtube:id/video_title");
+            LinkedHashSet<String> labels = new LinkedHashSet<>();
+            for (AccessibilityNodeInfo node : titles) if (safeNode(node) && !nodeLabel(node).isEmpty()) labels.add(nodeLabel(node));
+            if (labels.isEmpty()) return "দৃশ্যমান গানের নাম আলাদা করে চিনতে পারছি না। স্ক্রিনের লেখা পড়তে বলতে পারেন।";
+            StringBuilder output = new StringBuilder("দৃশ্যমান ভিডিওর নাম: ");
+            int count = 0;
+            for (String label : labels) {
+                if (count++ >= 10 || output.length() + label.length() > 1200) break;
+                output.append(label).append("। ");
+            }
+            return output.toString();
+        }
+        String text = readVisibleScreen();
+        return text == null || text.trim().isEmpty() ? "এই স্ক্রিনে পড়ার মতো দৃশ্যমান লেখা খুঁজে পাইনি।" : text;
+    }
+
+    private static String normalizeLabel(String text) {
+        return text == null ? "" : text.toLowerCase(Locale.ROOT).replaceAll("\\s+", " ").trim();
+    }
+
+    private static boolean riskyLabel(String text) {
+        return normalizeLabel(text).matches(".*(delete|remove|send|pay|purchase|buy|confirm|submit|transfer|ডিলিট|মুছ|মুছে|পাঠা|পাঠান|প্রেরণ|পেমেন্ট|কিনুন|নিশ্চিত|भेज|हटाओ|खरीद|भुगतान).*" );
+    }
+
+    /** Exact, unique, visible label only; no coordinates or fuzzy guesses. */
+    public static String clickVisibleButton(String requested) {
+        JarvisAccessibilityService service = connected;
+        if (service == null) return "বাটন চাপতে আগে অ্যাক্সেসিবিলিটি সেটিংসে নিও চালু করুন।";
+        AccessibilityNodeInfo root = service.getRootInActiveWindow();
+        if (root == null) return "বর্তমান স্ক্রিন খুঁজে পাইনি।";
+        String label = requested == null ? "" : requested.trim();
+        if (label.isEmpty()) {
+            if (service.soleButtonLabel == null || SystemClock.uptimeMillis() > service.soleButtonExpiry || root.getPackageName() == null || !service.soleButtonPackage.contentEquals(root.getPackageName()))
+                return "কোন বাটনটি বোঝাচ্ছেন বুঝতে পারছি না। বাটনের পুরো নাম বলুন।";
+            label = service.soleButtonLabel;
+        }
+        service.soleButtonLabel = null;
+        if (riskyLabel(label)) return "এই বাটনে চাপলে গুরুত্বপূর্ণ কাজ হতে পারে। নিরাপত্তার জন্য নিজে চাপুন।";
+        ArrayList<AccessibilityNodeInfo> nodes = new ArrayList<>();
+        service.collectButtons(root, nodes, new int[]{0}, 0);
+        ArrayList<AccessibilityNodeInfo> matches = new ArrayList<>();
+        for (AccessibilityNodeInfo node : nodes) if (normalizeLabel(nodeLabel(node)).equals(normalizeLabel(label))) matches.add(node);
+        if (matches.size() != 1) return "বাটনটি অনন্যভাবে খুঁজে পাইনি। দৃশ্যমান বাটনের পুরো নাম বলুন।";
+        AccessibilityNodeInfo target = matches.get(0);
+        for (int depth = 0; target != null && depth < 4; depth++, target = target.getParent()) {
+            if (!safeNode(target)) return "এই বাটন চাপা নিরাপদ নয়।";
+            if (target.isClickable()) return target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                ? label + " বাটনে চাপ দিয়েছি।" : "বাটনটি চাপা যায়নি।";
+        }
+        return "এই বাটনটি চাপার উপায় খুঁজে পাইনি।";
+    }
+
+    private void collectScrollable(AccessibilityNodeInfo node, ArrayList<AccessibilityNodeInfo> out, int[] visited, int depth) {
+        if (node == null || depth > 30 || visited[0]++ >= 800 || !safeNode(node)) return;
+        if (node.isScrollable()) out.add(node);
+        for (int i = 0; i < node.getChildCount(); i++) collectScrollable(node.getChild(i), out, visited, depth + 1);
+    }
+
+    public static String scrollVisibleScreen(boolean down) {
+        JarvisAccessibilityService service = connected;
+        if (service == null) return "স্ক্রল করতে আগে অ্যাক্সেসিবিলিটি সেটিংসে নিও চালু করুন।";
+        AccessibilityNodeInfo root = service.getRootInActiveWindow();
+        service.soleButtonLabel = null;
+        if (root == null) return "বর্তমান স্ক্রিন খুঁজে পাইনি।";
+        ArrayList<AccessibilityNodeInfo> nodes = new ArrayList<>();
+        service.collectScrollable(root, nodes, new int[]{0}, 0);
+        nodes.sort((a, b) -> { Rect x = new Rect(), y = new Rect(); a.getBoundsInScreen(x); b.getBoundsInScreen(y); return Long.compare((long)y.width()*y.height(), (long)x.width()*x.height()); });
+        for (AccessibilityNodeInfo node : nodes) {
+            if (node.performAction(down ? AccessibilityNodeInfo.ACTION_SCROLL_FORWARD : AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD))
+                return down ? "নিচে স্ক্রল করেছি।" : "উপরে স্ক্রল করেছি।";
+        }
+        return "এই স্ক্রিনে স্ক্রল করা যায়নি।";
+    }
+
     public static volatile boolean pendingWhatsAppAutoSend = false;
     public static volatile boolean watchingUserScreen = false;
     public static volatile String lastObservedPkg = "";

@@ -113,7 +113,8 @@ public class MainActivity extends AppCompatActivity {
         }
 
         // Start full-screen floating reactor bubble automatically if overlay permission already granted
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)) {
+        if (!getSharedPreferences("neo_wake_settings", MODE_PRIVATE).getBoolean("overlay_removed", false)
+                && (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this))) {
             startService(new Intent(this, FloatingReactorService.class));
         }
 
@@ -130,8 +131,10 @@ public class MainActivity extends AppCompatActivity {
             @Override public void onStart(String utteranceId) { }
             @Override public void onDone(String utteranceId) { resumeWakeListening(utteranceId); }
             @Override public void onError(String utteranceId) { resumeWakeListening(utteranceId); }
+            @Override public void onStop(String utteranceId, boolean interrupted) { resumeWakeListening(utteranceId); }
             private void resumeWakeListening(String utteranceId) {
                 if ("jarvis_wake_reply".equals(utteranceId)) runOnUiThread(FloatingReactorService::resumeAfterReply);
+                if ("screen_action".equals(utteranceId)) runOnUiThread(WakeWordService::resumeAfterCommand);
             }
         });
 
@@ -193,6 +196,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void startVoicePromptNow() {
+        getSharedPreferences("neo_wake_settings", MODE_PRIVATE).edit().putBoolean("overlay_removed", false).apply();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
             requestOverlayPermission(true);
             return;
@@ -223,7 +227,6 @@ public class MainActivity extends AppCompatActivity {
         if (!FloatingReactorService.isOverlayVisible()) {
             notifyWakeWordState(false, "আগে ভাসমান রিয়্যাক্টর চালু করুন, তারপর আবার চেষ্টা করুন।");
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) requestOverlayPermission(false);
-            else startService(new Intent(this, FloatingReactorService.class));
             return;
         }
         ArrayList<String> needed = new ArrayList<>();
@@ -321,21 +324,22 @@ public class MainActivity extends AppCompatActivity {
         }
 
         @JavascriptInterface
-        public void readCurrentScreen() {
+        public void performScreenAction(String action, String label) {
             runOnUiThread(() -> {
-                String text = JarvisAccessibilityService.readVisibleScreen();
-                if (text == null) {
-                    text = "স্ক্রিন পড়তে আগে অ্যাক্সেসিবিলিটি সেটিংসে নিও চালু করুন।";
-                } else if (text.trim().isEmpty()) {
-                    text = "দুঃখিত, এই স্ক্রিনে পড়ার মতো দৃশ্যমান লেখা খুঁজে পাইনি।";
-                }
+                String reply;
+                if ("read:text".equals(action)) reply = JarvisAccessibilityService.describeScreen("text");
+                else if ("read:buttons".equals(action)) reply = JarvisAccessibilityService.describeScreen("buttons");
+                else if ("read:songs".equals(action)) reply = JarvisAccessibilityService.describeScreen("songs");
+                else if ("scroll:down".equals(action)) reply = JarvisAccessibilityService.scrollVisibleScreen(true);
+                else if ("scroll:up".equals(action)) reply = JarvisAccessibilityService.scrollVisibleScreen(false);
+                else if ("click".equals(action)) reply = JarvisAccessibilityService.clickVisibleButton(label);
+                else return;
                 if (tts != null) {
-                    Locale selected = Locale.forLanguageTag(FloatingReactorService.getRecognitionLanguage());
-                    tts.setLanguage(selected);
-                    tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "screen_read");
-                } else {
-                    Toast.makeText(MainActivity.this, "ফোনে টেক্সট টু স্পিচ চালু করুন", Toast.LENGTH_LONG).show();
-                }
+                    WakeWordService.pauseForCommand();
+                    tts.setLanguage(Locale.forLanguageTag(FloatingReactorService.getRecognitionLanguage()));
+                    if (tts.speak(reply, TextToSpeech.QUEUE_FLUSH, null, "screen_action") != TextToSpeech.SUCCESS)
+                        WakeWordService.resumeAfterCommand();
+                } else Toast.makeText(MainActivity.this, reply, Toast.LENGTH_LONG).show();
             });
         }
 
@@ -446,6 +450,7 @@ public class MainActivity extends AppCompatActivity {
         @JavascriptInterface
         public void enableFloatingOverlay() {
             runOnUiThread(() -> {
+                getSharedPreferences("neo_wake_settings", MODE_PRIVATE).edit().putBoolean("overlay_removed", false).apply();
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(MainActivity.this)) {
                     requestOverlayPermission(false);
                 } else {

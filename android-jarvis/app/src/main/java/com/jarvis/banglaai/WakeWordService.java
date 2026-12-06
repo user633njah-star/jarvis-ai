@@ -35,6 +35,7 @@ public class WakeWordService extends Service implements RecognitionListener {
     private boolean running;
     private boolean spotting;
     private boolean pausedForCommand;
+    private long pauseGeneration;
 
     public static boolean isEnabled() { return instance != null && instance.running; }
 
@@ -42,6 +43,7 @@ public class WakeWordService extends Service implements RecognitionListener {
     public static void pauseForCommand() {
         WakeWordService service = instance;
         if (service == null || !service.running) return;
+        service.pauseGeneration++;
         service.pausedForCommand = true;
         if (service.recognizer != null && service.spotting) {
             service.spotting = false;
@@ -52,8 +54,9 @@ public class WakeWordService extends Service implements RecognitionListener {
     public static void resumeAfterCommand() {
         WakeWordService service = instance;
         if (service == null || !service.running || !service.pausedForCommand) return;
+        long generation = ++service.pauseGeneration;
         service.handler.postDelayed(() -> {
-            if (instance != service || !service.running || !service.pausedForCommand) return;
+            if (instance != service || !service.running || !service.pausedForCommand || service.pauseGeneration != generation) return;
             service.pausedForCommand = false;
             service.startSpotting();
         }, 1200);

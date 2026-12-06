@@ -79,3 +79,23 @@ test('screen read is an explicit instruction, not a generic screen command', () 
   assert.equal(isScreenReadRequest('स्क्रीन पढ़ो'), true);
   assert.equal(isScreenReadRequest('স্ক্রিনের দুই নম্বর গান প্লে করো'), false);
 });
+
+test('specific screen questions are routed locally rather than to an AI', async () => {
+  const { getScreenReadMode } = await import('../assets/js/voice-session.js');
+  assert.equal(getScreenReadMode('স্ক্রিনে কি কি গান রয়েছে আমাকে নাম বল'), 'songs');
+  assert.equal(getScreenReadMode('স্ক্রিনে কি কি বাটন রয়েছে নাম বল'), 'buttons');
+  assert.equal(getScreenReadMode('স্ক্রিনের লেখাগুলো পড়ে শোনাও'), 'text');
+  assert.equal(getScreenReadMode('স্ক্রিনে থাকা গান চালাও'), null);
+  assert.equal(getScreenReadMode('what buttons are on the screen'), 'buttons');
+});
+
+test('screen actions require explicit direction and precise button intent', async () => {
+  const { parseScreenScroll, parseScreenButtonClick } = await import('../assets/js/voice-session.js');
+  assert.equal(parseScreenScroll('একটু নিচে স্ক্রল করো'), 'down');
+  assert.equal(parseScreenScroll('উপরে স্ক্রল করো'), 'up');
+  assert.equal(parseScreenScroll('স্ক্রল করো'), null);
+  assert.deepEqual(parseScreenButtonClick('এই বাটনে ক্লিক করো'), { label: '' });
+  assert.deepEqual(parseScreenButtonClick('সার্চ বাটনে ক্লিক করো'), { label: 'সার্চ' });
+  assert.deepEqual(parseScreenButtonClick('click the Search button'), { label: 'Search' });
+  assert.equal(parseScreenButtonClick('স্ক্রিনে কি কি বাটন রয়েছে'), null);
+});

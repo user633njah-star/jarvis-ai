@@ -37,6 +37,8 @@ public class FloatingReactorService extends Service {
     private ValueAnimator bobAnimator;
     private ImageView coreText;
     private TextView transcriptView;
+    private TextView removeTarget;
+    private boolean removeTargetVisible;
     private WindowManager.LayoutParams bubbleParams;
     private WindowManager.LayoutParams transcriptParams;
     private final Runnable hideTranscript = () -> {
@@ -136,6 +138,44 @@ public class FloatingReactorService extends Service {
         transcriptParams.y = Math.max(0, Math.min(bubbleParams.y, Math.max(0, screenHeight - dp(80))));
         try { windowManager.updateViewLayout(transcriptView, transcriptParams); }
         catch (IllegalArgumentException ignored) { }
+    }
+
+    private void showRemoveTarget(boolean visible) {
+        if (windowManager == null) return;
+        if (visible && removeTarget == null) {
+            removeTarget = new TextView(this);
+            removeTarget.setText("✕");
+            removeTarget.setTextSize(32);
+            removeTarget.setTextColor(Color.WHITE);
+            removeTarget.setGravity(Gravity.CENTER);
+            removeTarget.setContentDescription("ভাসমান নিও সরান");
+            GradientDrawable circle = new GradientDrawable();
+            circle.setColor(Color.rgb(103, 134, 166));
+            circle.setShape(GradientDrawable.OVAL);
+            removeTarget.setBackground(circle);
+            int type = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY : WindowManager.LayoutParams.TYPE_PHONE;
+            WindowManager.LayoutParams targetParams = new WindowManager.LayoutParams(dp(72), dp(72), type,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                PixelFormat.TRANSLUCENT);
+            targetParams.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+            targetParams.y = dp(48);
+            targetParams.alpha = 0.75f;
+            try { windowManager.addView(removeTarget, targetParams); }
+            catch (RuntimeException e) { removeTarget = null; return; }
+        }
+        if (removeTarget != null) removeTarget.setVisibility(visible ? View.VISIBLE : View.GONE);
+        removeTargetVisible = visible && removeTarget != null;
+    }
+
+    private boolean isOverRemoveTarget(float rawX, float rawY) {
+        if (!removeTargetVisible || removeTarget == null) return false;
+        int[] location = new int[2];
+        removeTarget.getLocationOnScreen(location);
+        float centerX = location[0] + removeTarget.getWidth() / 2f;
+        float centerY = location[1] + removeTarget.getHeight() / 2f;
+        float dx = rawX - centerX, dy = rawY - centerY;
+        return dx * dx + dy * dy <= dp(60) * dp(60);
     }
 
     public static boolean pauseForReply() {
@@ -347,6 +387,7 @@ public class FloatingReactorService extends Service {
                         if (Math.abs(dx) > 10 || Math.abs(dy) > 10) {
                             dragged = true;
                         }
+                        if (dragged) showRemoveTarget(event.getRawY() > getResources().getDisplayMetrics().heightPixels * 0.5f);
                         params.x = initialX + dx;
                         params.y = initialY + dy;
                         windowManager.updateViewLayout(bubbleContainer, params);
@@ -354,9 +395,20 @@ public class FloatingReactorService extends Service {
                         return true;
 
                     case MotionEvent.ACTION_UP:
+                        boolean remove = dragged && isOverRemoveTarget(event.getRawX(), event.getRawY());
+                        showRemoveTarget(false);
+                        if (remove) {
+                            getSharedPreferences("neo_wake_settings", MODE_PRIVATE).edit().putBoolean("overlay_removed", true).apply();
+                            Toast.makeText(FloatingReactorService.this, "রিয়্যাক্টর সরানো হয়েছে। আবার চালু করতে অ্যাপের Android APK ট্যাব খুলুন।", Toast.LENGTH_LONG).show();
+                            stopSelf();
+                            return true;
+                        }
                         if (!dragged && getSharedPreferences("neo_wake_settings", MODE_PRIVATE).getBoolean("tap", true)) {
                             beginListening();
                         }
+                        return true;
+                    case MotionEvent.ACTION_CANCEL:
+                        showRemoveTarget(false);
                         return true;
                 }
                 return false;
@@ -376,6 +428,10 @@ public class FloatingReactorService extends Service {
         super.onDestroy();
         if (bobAnimator != null) bobAnimator.cancel();
         handler.removeCallbacks(hideTranscript);
+        if (removeTarget != null && windowManager != null) {
+            try { windowManager.removeView(removeTarget); } catch (IllegalArgumentException ignored) { }
+            removeTarget = null;
+        }
         if (transcriptView != null && windowManager != null) {
             windowManager.removeView(transcriptView);
             transcriptView = null;

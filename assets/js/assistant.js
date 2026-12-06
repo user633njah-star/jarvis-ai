@@ -16,7 +16,7 @@ import {
   searchPlayableMusic,
   askSmartAI
 } from "./assistant-brain.js";
-import { createVoiceSession, extractYouTubeQuery, getVisibleYouTubePosition, isScreenReadRequest } from "./voice-session.js";
+import { createVoiceSession, extractYouTubeQuery, getVisibleYouTubePosition, getScreenReadMode, parseScreenScroll, parseScreenButtonClick } from "./voice-session.js";
 
 // ============================================================================
 // MAIN ASSISTANT CONTROLLER (Voice + Actions + Native Android Bridge + UI)
@@ -795,10 +795,20 @@ export async function handleUserCommand(rawInput) {
 
   const lower = text.toLowerCase();
 
-  // Read only on explicit request, locally through the Android accessibility service.
-  if (isScreenReadRequest(text) && hasAndroidBridge() && typeof window.JarvisAndroid.readCurrentScreen === "function") {
-    appendBotMessage("দৃশ্যমান লেখা পড়ার চেষ্টা করছি; গোপন ইনপুট ক্ষেত্র বাদ দেওয়া হবে।");
-    window.JarvisAndroid.readCurrentScreen();
+  // Explicit screen requests are handled on-device, never forwarded to cloud AI.
+  const screenMode = getScreenReadMode(text);
+  const scrollDirection = parseScreenScroll(text);
+  const buttonClick = parseScreenButtonClick(text);
+  if (screenMode || scrollDirection || buttonClick) {
+    if (!hasAndroidBridge() || typeof window.JarvisAndroid.performScreenAction !== "function") {
+      const reply = "এই স্ক্রিন ফিচারটি Android অ্যাপে Accessibility চালু থাকলে ব্যবহার করা যাবে।";
+      appendBotMessage(reply);
+      speakBangla(reply);
+    } else {
+      appendBotMessage("দৃশ্যমান স্ক্রিনে আপনার নির্দেশটি পরীক্ষা করছি।");
+      const action = screenMode ? "read:" + screenMode : scrollDirection ? "scroll:" + scrollDirection : "click";
+      window.JarvisAndroid.performScreenAction(action, buttonClick?.label || "");
+    }
     return;
   }
 
@@ -1573,7 +1583,8 @@ function bindWakeSettings() {
 
 // Avoid showing a second in-app bubble when Android's system overlay is active.
 window.onNativeOverlayChanged = (visible) => {
-  if (els.floatingReactor) els.floatingReactor.style.display = visible ? "none" : "";
+  // Android has exactly one native overlay; removing it must not reveal a second web bubble.
+  if (els.floatingReactor) els.floatingReactor.style.display = hasAndroidBridge() ? "none" : "";
 };
 
 function bootAssistant() {
