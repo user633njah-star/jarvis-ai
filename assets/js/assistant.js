@@ -28,6 +28,7 @@ let recognition = null;
 let isListening = false;
 let deferredInstallPrompt = null;
 const voiceSession = createVoiceSession();
+let lastYouTubeQuery = "";
 
 // Screen Action Watching State
 let isWatchingScreen = false;
@@ -352,10 +353,13 @@ function toggleVoiceListening() {
   }
 }
 
-// Native voice commands are queued; nothing runs until an explicit go-ahead.
+// Simple YouTube instructions can run directly; planning mode retains confirmation.
 window.onAndroidVoiceResult = async function (spokenText) {
   const result = voiceSession.accept(spokenText);
-  if (result.type === "queued") {
+  if (result.type === "wake") {
+    showFloatingHud("জি স্যার, বলুন", 3000);
+    window.JarvisAndroid?.acknowledgeWake();
+  } else if (result.type === "queued") {
     appendUserMessage(spokenText);
     const status = `তালিকায় ${result.count}টি কাজ। আরও বলুন বা বলুন: কাজগুলো করো`;
     showFloatingHud(status, 4500);
@@ -368,12 +372,11 @@ window.onAndroidVoiceResult = async function (spokenText) {
     window.JarvisAndroid?.stopVoiceRecognition();
     appendBotMessage("ভয়েস তালিকা বাতিল করেছি।");
   } else if (result.type === "execute") {
-    window.JarvisAndroid?.stopVoiceRecognition();
     if (!result.commands.length) {
       appendBotMessage("তালিকায় কোনো কাজ নেই। আবার রিয়্যাক্টরে ট্যাপ করে কাজ বলুন।");
       return;
     }
-    appendBotMessage(`আপনার অনুমতি পেয়েছি। তালিকায় ${result.commands.length}টি নির্দেশ আছে; ক্রমানুসারে চেষ্টা করছি।`);
+    appendBotMessage(`${result.commands.length}টি নির্দেশের কাজ শুরু করছি।`);
     for (const command of result.commands) await handleUserCommand(command);
   }
 };
@@ -523,7 +526,7 @@ function parseMusicIntent(text) {
   const lower = text.toLowerCase();
   const isSongCmd =
     ((lower.includes("গান") || lower.includes("গজল") || lower.includes("নাশিদ") || lower.includes("মিউজিক") || lower.includes("ভিডিও") || lower.includes("video") || lower.includes("song") || lower.includes("music")) &&
-      (lower.includes("চালু") || lower.includes("বাজাও") || lower.includes("প্লে") || lower.includes("শোনাও") || lower.includes("play") || lower.includes("দাও"))) ||
+      (lower.includes("চালু") || lower.includes("চালাও") || lower.includes("লাগাও") || lower.includes("বাজাও") || lower.includes("প্লে") || lower.includes("শোনাও") || lower.includes("play") || lower.includes("দাও"))) ||
     lower.startsWith("play ");
 
   if (!isSongCmd) return null;
@@ -940,6 +943,25 @@ export async function handleUserCommand(rawInput) {
     return;
   }
 
+  // A search-only request must not start playback or auto-click a result.
+  if (/ইউটিউব|youtube/i.test(text) && /সার্চ|search/i.test(text) && !/চালু|চালাও|লাগাও|প্লে|play|বাজাও|শোনাও/i.test(text)) {
+    const query = extractYouTubeQuery(text) || lastYouTubeQuery;
+    if (!query) {
+      const reply = "কোন শিল্পী, গান বা বিষয় সার্চ করব? নামটি বলুন।";
+      appendBotMessage(reply);
+      speakBangla(reply);
+      return;
+    }
+    lastYouTubeQuery = query;
+    if (hasAndroidBridge() && typeof window.JarvisAndroid.searchYouTube === "function") {
+      window.JarvisAndroid.searchYouTube(query);
+    } else {
+      window.open(`https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`, "_blank", "noopener");
+    }
+    appendBotMessage(`YouTube-এ **${query}** সার্চ করছি।`);
+    return;
+  }
+
   // 4. Search first, then open the first available video (or show search results).
   const musicQuery = parseMusicIntent(text);
   if (musicQuery) {
@@ -951,6 +973,7 @@ export async function handleUserCommand(rawInput) {
       return;
     }
     setReactorMode("thinking", "গান খুঁজছি...");
+    lastYouTubeQuery = query;
     const searchQuery = /ভিডিও|video/i.test(text) ? query : `${query} গান`;
     const song = await searchPlayableMusic(searchQuery);
     const safeUrl = escapeHtml(song.ytUrl);

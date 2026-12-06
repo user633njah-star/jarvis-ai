@@ -12,6 +12,7 @@ import android.provider.MediaStore;
 import android.provider.Settings;
 import android.speech.RecognizerIntent;
 import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.WebChromeClient;
@@ -101,6 +102,15 @@ public class MainActivity extends AppCompatActivity {
                 if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
                     tts.setLanguage(new Locale("bn", "IN"));
                 }
+            }
+        });
+
+        tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+            @Override public void onStart(String utteranceId) { }
+            @Override public void onDone(String utteranceId) { resumeWakeListening(utteranceId); }
+            @Override public void onError(String utteranceId) { resumeWakeListening(utteranceId); }
+            private void resumeWakeListening(String utteranceId) {
+                if ("jarvis_wake_reply".equals(utteranceId)) runOnUiThread(FloatingReactorService::resumeAfterReply);
             }
         });
 
@@ -207,6 +217,16 @@ public class MainActivity extends AppCompatActivity {
         }
 
         @JavascriptInterface
+        public void acknowledgeWake() {
+            runOnUiThread(() -> {
+                boolean paused = FloatingReactorService.pauseForReply();
+                if (tts == null || tts.speak("জি স্যার, বলুন", TextToSpeech.QUEUE_FLUSH, null, "jarvis_wake_reply") != TextToSpeech.SUCCESS) {
+                    if (paused) FloatingReactorService.resumeAfterReply();
+                }
+            });
+        }
+
+        @JavascriptInterface
         public void showVoiceStatus(String status) {
             runOnUiThread(() -> Toast.makeText(MainActivity.this, status, Toast.LENGTH_SHORT).show());
         }
@@ -242,6 +262,24 @@ public class MainActivity extends AppCompatActivity {
                     catch (Exception ignored) {
                         Toast.makeText(MainActivity.this, "YouTube খোলা যায়নি", Toast.LENGTH_LONG).show();
                     }
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void searchYouTube(String query) {
+            runOnUiThread(() -> {
+                if (query == null || query.trim().isEmpty()) return;
+                JarvisAccessibilityService.cancelYouTubeAction();
+                Intent intent = new Intent(Intent.ACTION_SEARCH);
+                intent.setPackage("com.google.android.youtube");
+                intent.putExtra(SearchManager.QUERY, query);
+                try { startActivity(intent); }
+                catch (Exception ex) {
+                    Uri fallback = Uri.parse("https://www.youtube.com/results").buildUpon()
+                        .appendQueryParameter("search_query", query).build();
+                    try { startActivity(new Intent(Intent.ACTION_VIEW, fallback)); }
+                    catch (Exception ignored) { Toast.makeText(MainActivity.this, "YouTube সার্চ খোলা যায়নি", Toast.LENGTH_LONG).show(); }
                 }
             });
         }

@@ -14,9 +14,7 @@ import android.speech.SpeechRecognizer;
 import android.widget.Toast;
 import java.util.ArrayList;
 import android.content.Intent;
-import android.graphics.Color;
 import android.graphics.PixelFormat;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.IBinder;
 import android.provider.Settings;
@@ -25,7 +23,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
-import android.widget.TextView;
+import android.widget.ImageView;
 
 public class FloatingReactorService extends Service {
 
@@ -33,7 +31,8 @@ public class FloatingReactorService extends Service {
     private WindowManager windowManager;
     private FrameLayout bubbleContainer;
     private ValueAnimator bobAnimator;
-    private TextView coreText;
+    private ImageView coreText;
+    private boolean pausedForReply;
     private SpeechRecognizer recognizer;
     private boolean listening;
     private long listenDeadline;
@@ -48,6 +47,19 @@ public class FloatingReactorService extends Service {
 
     public static void stopListening() {
         if (instance != null) instance.finishListening(false);
+    }
+
+    public static boolean pauseForReply() {
+        if (instance == null || !instance.listening || instance.recognizer == null) return false;
+        instance.pausedForReply = true;
+        instance.recognizer.cancel();
+        return true;
+    }
+
+    public static void resumeAfterReply() {
+        if (instance == null || !instance.listening || !instance.pausedForReply) return;
+        instance.pausedForReply = false;
+        instance.handler.postDelayed(instance::listenNext, 350);
     }
 
     private void beginListening() {
@@ -81,7 +93,7 @@ public class FloatingReactorService extends Service {
                     scheduleNext();
                 }
                 public void onError(int error) {
-                    if (!listening) return;
+                    if (!listening || pausedForReply) return;
                     if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
                         scheduleNext();
                     } else {
@@ -100,7 +112,7 @@ public class FloatingReactorService extends Service {
                     finishListening(true);
                 }
             }, 90000);
-            coreText.setText("🎙");
+            coreText.setContentDescription("জারভিস শুনছে");
             bobAnimator.cancel();
             coreText.setTranslationY(0f);
             bobAnimator = ValueAnimator.ofFloat(0.8f, 1.15f);
@@ -113,7 +125,7 @@ public class FloatingReactorService extends Service {
             bobAnimator.setRepeatMode(ValueAnimator.REVERSE);
             bobAnimator.setRepeatCount(ValueAnimator.INFINITE);
             bobAnimator.start();
-            Toast.makeText(this, "শুনছি। কাজ বলুন, শেষে বলুন: কাজগুলো করো", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "শুনছি। YouTube কমান্ড বলুন বা তালিকার জন্য বলুন: শোনো", Toast.LENGTH_LONG).show();
             listenNext();
         } catch (Exception ex) {
             Toast.makeText(this, "ভয়েস শুরু করা যায়নি। অ্যাপ খুলে আবার চেষ্টা করুন।", Toast.LENGTH_LONG).show();
@@ -126,7 +138,7 @@ public class FloatingReactorService extends Service {
     }
 
     private void listenNext() {
-        if (!listening) return;
+        if (!listening || pausedForReply) return;
         if (System.currentTimeMillis() >= listenDeadline) {
             Toast.makeText(this, "শোনার সময় শেষ; আবার ট্যাপ করুন", Toast.LENGTH_LONG).show();
             finishListening(true);
@@ -146,12 +158,13 @@ public class FloatingReactorService extends Service {
 
     private void finishListening(boolean discard) {
         listening = false;
+        pausedForReply = false;
         if (recognizer != null) {
             recognizer.cancel();
             recognizer.destroy();
             recognizer = null;
         }
-        if (coreText != null) { coreText.setText("⚡"); coreText.setScaleX(1f); coreText.setScaleY(1f); }
+        if (coreText != null) { coreText.setContentDescription("জারভিস রিয়্যাক্টর"); coreText.setScaleX(1f); coreText.setScaleY(1f); }
         if (bobAnimator != null) bobAnimator.cancel();
         if (discard) MainActivity.voiceSessionEnded();
     }
@@ -183,18 +196,10 @@ public class FloatingReactorService extends Service {
         bubbleContainer = new FrameLayout(this);
         int sizePx = Math.round(68 * getResources().getDisplayMetrics().density);
 
-        GradientDrawable orbBg = new GradientDrawable();
-        orbBg.setShape(GradientDrawable.OVAL);
-        orbBg.setColors(new int[]{Color.parseColor("#00E5FF"), Color.parseColor("#061838")});
-        orbBg.setGradientType(GradientDrawable.RADIAL_GRADIENT);
-        orbBg.setGradientRadius(sizePx * 0.6f);
-        orbBg.setStroke(Math.round(2.5f * getResources().getDisplayMetrics().density), Color.parseColor("#00F0FF"));
-
-        coreText = new TextView(this);
-        coreText.setText("⚡");
-        coreText.setTextSize(22);
-        coreText.setGravity(Gravity.CENTER);
-        coreText.setBackground(orbBg);
+        coreText = new ImageView(this);
+        coreText.setImageResource(R.drawable.jarvis_reactor);
+        coreText.setContentDescription("জারভিস রিয়্যাক্টর");
+        coreText.setScaleType(ImageView.ScaleType.FIT_CENTER);
 
         bubbleContainer.addView(coreText, new FrameLayout.LayoutParams(sizePx, sizePx));
 

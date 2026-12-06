@@ -16,6 +16,8 @@
     <application
         android:allowBackup="true"
         android:label="জারভিস AI"
+        android:icon="@drawable/jarvis_reactor"
+        android:roundIcon="@drawable/jarvis_reactor"
         android:supportsRtl="true"
         android:usesCleartextTraffic="true"
         android:theme="@style/Theme.AppCompat.NoActionBar">
