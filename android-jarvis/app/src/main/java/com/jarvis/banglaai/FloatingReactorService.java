@@ -50,7 +50,7 @@ public class FloatingReactorService extends Service {
     private boolean pausedForReply;
     private SpeechRecognizer recognizer;
     private boolean listening;
-    private long listenDeadline;
+    private long processingGeneration;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private static volatile FloatingReactorService instance;
     private static volatile String recognitionLanguage = "bn-BD";
@@ -65,13 +65,38 @@ public class FloatingReactorService extends Service {
 
     public static boolean startListening() {
         if (instance == null) return false;
-        if (instance.listening) return false;
+        if (instance.listening) return true;
         instance.beginListening();
         return instance.listening;
     }
 
     public static void stopListening() {
-        if (instance != null) instance.finishListening(false);
+        if (instance != null && instance.listening) instance.finishListening(false);
+    }
+
+    public static void commandFinished() {
+        if (instance != null && instance.listening && instance.pausedForReply) {
+            instance.pausedForReply = false;
+            instance.handler.postDelayed(instance::listenNext, 400);
+        }
+    }
+
+    private void requestStartOrStop() {
+        if (PhoneConversationService.isRunning()) {
+            stopService(new Intent(this, PhoneConversationService.class));
+            return;
+        }
+        if (LiveConversationService.isRunning()) {
+            Toast.makeText(this, "অন্য লাইভ কলটি আগে নোটিফিকেশন থেকে বন্ধ করুন।", Toast.LENGTH_LONG).show();
+            return;
+        }
+        try {
+            Intent open = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            open.putExtra("AUTO_LISTEN", true);
+            startActivity(open);
+        } catch (RuntimeException e) {
+            Toast.makeText(this, "নিও অ্যাপ খুলে মাইক্রোফোন চাপুন।", Toast.LENGTH_LONG).show();
+        }
     }
 
     public static void showRecognizedText(String text) {
@@ -192,6 +217,7 @@ public class FloatingReactorService extends Service {
     }
 
     private void beginListening() {
+        if (!PhoneConversationService.isRunning()) return;
         if (LiveConversationService.isRunning()) {
             Toast.makeText(this, "লাইভ কথোপকথন চলছে। নোটিফিকেশন থেকে বন্ধ করুন।", Toast.LENGTH_SHORT).show();
             return;
@@ -221,10 +247,19 @@ public class FloatingReactorService extends Service {
                 public void onPartialResults(Bundle partialResults) { }
                 public void onEvent(int eventType, Bundle params) { }
                 public void onResults(Bundle results) {
-                    if (!listening) return;
+                    if (!listening || pausedForReply) return;
                     ArrayList<String> phrases = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                    if (phrases != null && !phrases.isEmpty()) MainActivity.deliverVoice(phrases.get(0));
-                    scheduleNext();
+                    if (phrases != null && !phrases.isEmpty()) {
+                        pausedForReply = true;
+                        long generation = ++processingGeneration;
+                        MainActivity.deliverVoice(phrases.get(0));
+                        handler.postDelayed(() -> {
+                            if (listening && pausedForReply && generation == processingGeneration) {
+                                Toast.makeText(FloatingReactorService.this, "উত্তর পাওয়া যায়নি। আবার কল শুরু করুন।", Toast.LENGTH_LONG).show();
+                                stopService(new Intent(FloatingReactorService.this, PhoneConversationService.class));
+                            }
+                        }, 120000);
+                    } else scheduleNext();
                 }
                 public void onError(int error) {
                     if (!listening || pausedForReply) return;
@@ -234,18 +269,11 @@ public class FloatingReactorService extends Service {
                         Toast.makeText(FloatingReactorService.this,
                             "ভয়েস শোনা বন্ধ হয়েছে। মাইক্রোফোন ও ইন্টারনেট পরীক্ষা করে আবার ট্যাপ করুন।", Toast.LENGTH_LONG).show();
                         finishListening(true);
+                        stopService(new Intent(FloatingReactorService.this, PhoneConversationService.class));
                     }
                 }
             });
             listening = true;
-            listenDeadline = System.currentTimeMillis() + 90000;
-            long deadline = listenDeadline;
-            handler.postDelayed(() -> {
-                if (listening && listenDeadline == deadline) {
-                    Toast.makeText(this, "শোনার সময় শেষ; আবার ট্যাপ করুন", Toast.LENGTH_LONG).show();
-                    finishListening(true);
-                }
-            }, 90000);
             coreText.setContentDescription("নিও শুনছে");
             bobAnimator.cancel();
             coreText.setTranslationY(0f);
@@ -264,6 +292,7 @@ public class FloatingReactorService extends Service {
         } catch (Exception ex) {
             Toast.makeText(this, "ভয়েস শুরু করা যায়নি। অ্যাপ খুলে আবার চেষ্টা করুন।", Toast.LENGTH_LONG).show();
             finishListening(true);
+            stopService(new Intent(this, PhoneConversationService.class));
         }
     }
 
@@ -273,11 +302,6 @@ public class FloatingReactorService extends Service {
 
     private void listenNext() {
         if (!listening || pausedForReply) return;
-        if (System.currentTimeMillis() >= listenDeadline) {
-            Toast.makeText(this, "শোনার সময় শেষ; আবার ট্যাপ করুন", Toast.LENGTH_LONG).show();
-            finishListening(true);
-            return;
-        }
         try {
             Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
             intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
@@ -287,12 +311,14 @@ public class FloatingReactorService extends Service {
         } catch (Exception ex) {
             Toast.makeText(this, "ভয়েস শুরু করা যায়নি", Toast.LENGTH_LONG).show();
             finishListening(true);
+            stopService(new Intent(this, PhoneConversationService.class));
         }
     }
 
     private void finishListening(boolean discard) {
         listening = false;
         pausedForReply = false;
+        processingGeneration++;
         if (discard) {
             handler.removeCallbacks(hideTranscript);
             hideTranscript.run();
@@ -404,11 +430,12 @@ public class FloatingReactorService extends Service {
                         if (remove) {
                             getSharedPreferences("neo_wake_settings", MODE_PRIVATE).edit().putBoolean("overlay_removed", true).apply();
                             Toast.makeText(FloatingReactorService.this, "রিয়্যাক্টর সরানো হয়েছে। আবার চালু করতে অ্যাপের Android APK ট্যাব খুলুন।", Toast.LENGTH_LONG).show();
+                            stopService(new Intent(FloatingReactorService.this, PhoneConversationService.class));
                             stopSelf();
                             return true;
                         }
                         if (!dragged && getSharedPreferences("neo_wake_settings", MODE_PRIVATE).getBoolean("tap", true)) {
-                            beginListening();
+                            requestStartOrStop();
                         }
                         return true;
                     case MotionEvent.ACTION_CANCEL:
@@ -426,6 +453,7 @@ public class FloatingReactorService extends Service {
     @Override
     public void onDestroy() {
         stopService(new Intent(this, WakeWordService.class));
+        stopService(new Intent(this, PhoneConversationService.class));
         finishListening(true);
         instance = null;
         MainActivity.notifyOverlayVisible(false);

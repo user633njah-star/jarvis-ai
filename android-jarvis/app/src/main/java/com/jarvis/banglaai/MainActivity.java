@@ -46,6 +46,11 @@ public class MainActivity extends AppCompatActivity {
     private boolean activityVisible;
     private boolean wakePermissionPending;
     private boolean wakeStartAfterResume;
+    private boolean webReady;
+    private boolean phoneStartPending;
+    private boolean processingFinished;
+    private String responseUtterance;
+    private long utteranceSerial;
 
 
     public static boolean isVoiceReady() {
@@ -80,15 +85,24 @@ public class MainActivity extends AppCompatActivity {
     public static void deliverVoice(String text) {
         MainActivity activity = activeInstance;
         if (activity == null || activity.webView == null) return;
-        activity.runOnUiThread(() -> activity.webView.evaluateJavascript(
-            "window.onAndroidVoiceResult && window.onAndroidVoiceResult(" + JSONObject.quote(text) + ");", null));
+        activity.runOnUiThread(() -> {
+            activity.processingFinished = false;
+            activity.webView.evaluateJavascript(
+                "window.onAndroidVoiceResult && window.onAndroidVoiceResult(" + JSONObject.quote(text) + ");", null);
+        });
     }
 
     public static void voiceSessionEnded() {
         MainActivity activity = activeInstance;
         if (activity == null || activity.webView == null) return;
-        activity.runOnUiThread(() -> activity.webView.evaluateJavascript(
-            "window.onAndroidVoiceSessionEnded && window.onAndroidVoiceSessionEnded();", null));
+        activity.runOnUiThread(() -> {
+            activity.processingFinished = false;
+            activity.responseUtterance = null;
+            JarvisAccessibilityService.cancelYouTubeAction();
+            if (activity.tts != null) activity.tts.stop();
+            if (activity.webView != null) activity.webView.evaluateJavascript(
+                "window.onAndroidVoiceSessionEnded && window.onAndroidVoiceSessionEnded();", null);
+        });
     }
 
     public static void notifyWatchedStepFromAccessibility(final String pkg, final String query) {
@@ -142,8 +156,12 @@ public class MainActivity extends AppCompatActivity {
             @Override public void onError(String utteranceId) { resumeWakeListening(utteranceId); }
             @Override public void onStop(String utteranceId, boolean interrupted) { resumeWakeListening(utteranceId); }
             private void resumeWakeListening(String utteranceId) {
-                if ("jarvis_wake_reply".equals(utteranceId)) runOnUiThread(FloatingReactorService::resumeAfterReply);
-                if ("screen_action".equals(utteranceId)) runOnUiThread(WakeWordService::resumeAfterCommand);
+                runOnUiThread(() -> {
+                    if (utteranceId.equals(responseUtterance)) {
+                        responseUtterance = null;
+                        if (processingFinished) FloatingReactorService.commandFinished();
+                    }
+                });
             }
         });
 
@@ -160,6 +178,13 @@ public class MainActivity extends AppCompatActivity {
         webView.addJavascriptInterface(new JarvisNativeBridge(), "JarvisAndroid");
 
         webView.setWebViewClient(new WebViewClient() {
+            @Override public void onPageFinished(WebView view, String url) {
+                super.onPageFinished(view, url);
+                if (url != null && url.startsWith("https://appassets.androidplatform.net/")) {
+                    webReady = true;
+                    maybeStartPhoneConversation();
+                }
+            }
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 return assetLoader.shouldInterceptRequest(request.getUrl());
@@ -200,26 +225,57 @@ public class MainActivity extends AppCompatActivity {
 
     private void handleIncomingIntent(Intent intent) {
         if (intent != null && intent.getBooleanExtra("AUTO_LISTEN", false)) {
-            startVoicePromptNow();
+            phoneStartPending = true;
+            intent.removeExtra("AUTO_LISTEN");
+            maybeStartPhoneConversation();
         }
     }
 
     private void startVoicePromptNow() {
+        if (PhoneConversationService.isRunning()) {
+            stopService(new Intent(this, PhoneConversationService.class));
+            return;
+        }
+        phoneStartPending = true;
+        maybeStartPhoneConversation();
+    }
+
+    private void maybeStartPhoneConversation() {
+        if (!phoneStartPending || !webReady || !activityVisible) return;
+        phoneStartPending = false;
         getSharedPreferences("neo_wake_settings", MODE_PRIVATE).edit().putBoolean("overlay_removed", false).apply();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
             requestOverlayPermission(true);
             return;
         }
-        if (!FloatingReactorService.startListening()) {
-            Intent service = new Intent(this, FloatingReactorService.class);
-            service.setAction(FloatingReactorService.ACTION_START_LISTENING);
-            startService(service);
+        if (LiveConversationService.isRunning()) {
+            Toast.makeText(this, "অন্য লাইভ কলটি আগে বন্ধ করুন।", Toast.LENGTH_LONG).show();
+            return;
         }
+        ArrayList<String> permissions = new ArrayList<>();
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) permissions.add(Manifest.permission.RECORD_AUDIO);
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) permissions.add(Manifest.permission.POST_NOTIFICATIONS);
+        if (!permissions.isEmpty()) {
+            ActivityCompat.requestPermissions(this, permissions.toArray(new String[0]), REQ_WAKE_PERMS);
+            Toast.makeText(this, "অনুমতি দিয়ে আবার নিও চাপুন।", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) {
+            Toast.makeText(this, "নিরাপত্তার জন্য আগে নিওর নোটিফিকেশন চালু করুন।", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (!FloatingReactorService.isOverlayVisible()) startService(new Intent(this, FloatingReactorService.class));
+        stopService(new Intent(this, WakeWordService.class));
+        processingFinished = false;
+        responseUtterance = null;
+        try { ContextCompat.startForegroundService(this, new Intent(this, PhoneConversationService.class)); }
+        catch (RuntimeException error) { Toast.makeText(this, "কথোপকথন চালু হয়নি। অ্যাপ খুলে আবার চেষ্টা করুন।", Toast.LENGTH_LONG).show(); }
     }
 
     @Override protected void onResume() {
         super.onResume();
         activityVisible = true;
+        maybeStartPhoneConversation();
         if (wakeStartAfterResume) {
             wakeStartAfterResume = false;
             enableVoiceWake();
@@ -229,7 +285,7 @@ public class MainActivity extends AppCompatActivity {
     @Override protected void onPause() { activityVisible = false; super.onPause(); }
 
     private void enableVoiceWake() {
-        if (LiveConversationService.isRunning()) {
+        if (LiveConversationService.isRunning() || PhoneConversationService.isRunning()) {
             notifyWakeWordState(false, "লাইভ কল বন্ধ করে ভয়েস ওয়েক চালু করুন।");
             return;
         }
@@ -295,6 +351,21 @@ public class MainActivity extends AppCompatActivity {
             .show();
     }
 
+    private void speakResponse(String text) {
+        if (tts == null || text == null || text.trim().isEmpty()) {
+            if (processingFinished) FloatingReactorService.commandFinished();
+            return;
+        }
+        String id = "neo_response_" + (++utteranceSerial);
+        responseUtterance = id;
+        tts.setLanguage(Locale.forLanguageTag(FloatingReactorService.getRecognitionLanguage()));
+        if (tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, id) != TextToSpeech.SUCCESS) {
+            responseUtterance = null;
+            Toast.makeText(this, "ফোনে কণ্ঠ চালু করা যায়নি। TTS সেটিংস পরীক্ষা করুন।", Toast.LENGTH_LONG).show();
+            if (processingFinished) FloatingReactorService.commandFinished();
+        }
+    }
+
     public class JarvisNativeBridge {
         @JavascriptInterface public boolean isLiveRunning() { return LiveConversationService.isRunning(); }
         @JavascriptInterface public String getLiveEndpoint() {
@@ -308,6 +379,7 @@ public class MainActivity extends AppCompatActivity {
         }
         @JavascriptInterface public void startLiveConversation(String endpoint) {
             runOnUiThread(() -> {
+                if (PhoneConversationService.isRunning()) { notifyLiveState(false, "আগে ফোনের কথোপকথন বন্ধ করুন।"); return; }
                 if (LiveConversationService.isRunning()) { notifyLiveState(true, "লাইভ কল চলছে।"); return; }
                 if (!activityVisible) { notifyLiveState(false, "অ্যাপ খুলে লাইভ কল শুরু করুন।"); return; }
                 if (!LiveConversationService.isAllowedEndpoint(endpoint)) {
@@ -355,10 +427,14 @@ public class MainActivity extends AppCompatActivity {
 
 
         @JavascriptInterface
-        public void speak(String text) {
-            if (tts != null && text != null) {
-                tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "jarvis_utt");
-            }
+        public void speak(String text) { runOnUiThread(() -> speakResponse(text)); }
+
+        @JavascriptInterface
+        public void voiceCommandFinished() {
+            runOnUiThread(() -> {
+                processingFinished = true;
+                if (responseUtterance == null) FloatingReactorService.commandFinished();
+            });
         }
 
         @JavascriptInterface
@@ -384,13 +460,10 @@ public class MainActivity extends AppCompatActivity {
                 else if ("scroll:down".equals(action)) reply = JarvisAccessibilityService.scrollVisibleScreen(true);
                 else if ("scroll:up".equals(action)) reply = JarvisAccessibilityService.scrollVisibleScreen(false);
                 else if ("click".equals(action)) reply = JarvisAccessibilityService.clickVisibleButton(label);
+                else if ("global:home".equals(action)) reply = JarvisAccessibilityService.navigate(true);
+                else if ("global:back".equals(action)) reply = JarvisAccessibilityService.navigate(false);
                 else return;
-                if (tts != null) {
-                    WakeWordService.pauseForCommand();
-                    tts.setLanguage(Locale.forLanguageTag(FloatingReactorService.getRecognitionLanguage()));
-                    if (tts.speak(reply, TextToSpeech.QUEUE_FLUSH, null, "screen_action") != TextToSpeech.SUCCESS)
-                        WakeWordService.resumeAfterCommand();
-                } else Toast.makeText(MainActivity.this, reply, Toast.LENGTH_LONG).show();
+                speakResponse(reply);
             });
         }
 
@@ -402,10 +475,7 @@ public class MainActivity extends AppCompatActivity {
         @JavascriptInterface
         public void acknowledgeWake() {
             runOnUiThread(() -> {
-                boolean paused = FloatingReactorService.pauseForReply();
-                if (tts == null || tts.speak("জি স্যার, বলুন", TextToSpeech.QUEUE_FLUSH, null, "jarvis_wake_reply") != TextToSpeech.SUCCESS) {
-                    if (paused) FloatingReactorService.resumeAfterReply();
-                }
+                speakResponse("জি স্যার, বলুন");
             });
         }
 
@@ -421,7 +491,10 @@ public class MainActivity extends AppCompatActivity {
 
         @JavascriptInterface
         public void stopVoiceRecognition() {
-            runOnUiThread(FloatingReactorService::stopListening);
+            runOnUiThread(() -> {
+                FloatingReactorService.stopListening();
+                stopService(new Intent(MainActivity.this, PhoneConversationService.class));
+            });
         }
 
         @JavascriptInterface
@@ -544,7 +617,8 @@ public class MainActivity extends AppCompatActivity {
         public void sendWhatsApp(String phone, String message) {
             runOnUiThread(() -> {
                 try {
-                    JarvisAccessibilityService.pendingWhatsAppAutoSend = true;
+                    // Prepare the message, but never press Send without user confirmation.
+                    JarvisAccessibilityService.pendingWhatsAppAutoSend = false;
                     if (phone != null && !phone.trim().isEmpty()) {
                         String url = "https://api.whatsapp.com/send?phone=" + Uri.encode(phone) + "&text=" + Uri.encode(message);
                         Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
@@ -593,8 +667,11 @@ public class MainActivity extends AppCompatActivity {
         } else if (requestCode == REQ_OVERLAY_PERM) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)) {
                 Intent service = new Intent(this, FloatingReactorService.class);
-                if (listenAfterOverlayPermission) service.setAction(FloatingReactorService.ACTION_START_LISTENING);
                 startService(service);
+                if (listenAfterOverlayPermission) {
+                    phoneStartPending = true;
+                    maybeStartPhoneConversation();
+                }
             } else {
                 Toast.makeText(this, "ওভারলে অনুমতি দেওয়া হয়নি", Toast.LENGTH_SHORT).show();
             }
@@ -616,6 +693,7 @@ public class MainActivity extends AppCompatActivity {
         if (activeInstance == this) {
             activeInstance = null;
             stopService(new Intent(this, WakeWordService.class));
+            stopService(new Intent(this, PhoneConversationService.class));
         }
         if (tts != null) {
             tts.stop();

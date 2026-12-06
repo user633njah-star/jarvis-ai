@@ -175,14 +175,11 @@ public class WakeWordService extends Service implements RecognitionListener {
 
     @Override public void onPartialResult(Hypothesis hypothesis) {
         if (!running || !spotting || hypothesis == null || !"hey neo".equalsIgnoreCase(hypothesis.getHypstr().trim())) return;
+        // Starting a microphone conversation from the background is restricted on newer Android.
+        // Do not promise that a wake phrase can silently bypass those rules.
         pauseForCommand();
-        if (!MainActivity.isVoiceReady() || !FloatingReactorService.startListening()) {
-            Toast.makeText(this, "নিও অ্যাপ খুলে ফ্লোটিং আইকন চালু করুন", Toast.LENGTH_LONG).show();
-            stopSelf();
-            return;
-        }
-        // The system recognizer is now ready to listen for one command.
-        MainActivity.deliverVoice("হে নিও");
+        Toast.makeText(this, "নিও ডাক শুনেছে। কথোপকথন শুরু করতে নীল বল চাপুন।", Toast.LENGTH_LONG).show();
+        stopSelf();
     }
 
     @Override public void onBeginningOfSpeech() { }

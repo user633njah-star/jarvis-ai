@@ -99,3 +99,21 @@ test('screen actions require explicit direction and precise button intent', asyn
   assert.deepEqual(parseScreenButtonClick('click the Search button'), { label: 'Search' });
   assert.equal(parseScreenButtonClick('স্ক্রিনে কি কি বাটন রয়েছে'), null);
 });
+
+test('continuous phone session accepts successive turns without another wake', () => {
+  const session = createVoiceSession({ continuous: true });
+  assert.deepEqual(session.accept('ইউটিউব খোলো'), { type: 'execute', commands: ['ইউটিউব খোলো'] });
+  assert.deepEqual(session.accept('আমাকে একটি গল্প বলো'), { type: 'execute', commands: ['আমাকে একটি গল্প বলো'] });
+  assert.deepEqual(session.accept('নিচে স্ক্রল করো'), { type: 'execute', commands: ['নিচে স্ক্রল করো'] });
+  assert.equal(session.accept('থামো').type, 'cancel');
+});
+
+test('home and back require explicit navigation commands', async () => {
+  const { parseSystemNavigation } = await import('../assets/js/voice-session.js');
+  assert.equal(parseSystemNavigation('হোমে যাও'), 'home');
+  assert.equal(parseSystemNavigation('go home'), 'home');
+  assert.equal(parseSystemNavigation('পেছনে যাও'), 'back');
+  assert.equal(parseSystemNavigation('go back'), 'back');
+  assert.equal(parseSystemNavigation('হোমে কী আছে'), null);
+  assert.equal(parseSystemNavigation('এখানে চাপো'), null);
+});

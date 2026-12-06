@@ -249,6 +249,14 @@ public class JarvisAccessibilityService extends AccessibilityService {
         return text == null || text.trim().isEmpty() ? "এই স্ক্রিনে পড়ার মতো দৃশ্যমান লেখা খুঁজে পাইনি।" : text;
     }
 
+    public static String navigate(boolean home) {
+        JarvisAccessibilityService service = connected;
+        if (service == null) return "আগে অ্যাক্সেসিবিলিটি সেটিংসে নিও চালু করুন।";
+        boolean success = service.performGlobalAction(home ? GLOBAL_ACTION_HOME : GLOBAL_ACTION_BACK);
+        if (!success) return "স্ক্রিন বদলানো যায়নি।";
+        return home ? "হোম স্ক্রিনে গিয়েছি।" : "আগের স্ক্রিনে গিয়েছি।";
+    }
+
     private static String normalizeLabel(String text) {
         return text == null ? "" : text.toLowerCase(Locale.ROOT).replaceAll("\\s+", " ").trim();
     }

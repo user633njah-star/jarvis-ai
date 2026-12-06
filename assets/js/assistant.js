@@ -16,7 +16,7 @@ import {
   searchPlayableMusic,
   askSmartAI
 } from "./assistant-brain.js";
-import { createVoiceSession, extractYouTubeQuery, getVisibleYouTubePosition, getScreenReadMode, parseScreenScroll, parseScreenButtonClick } from "./voice-session.js";
+import { createVoiceSession, extractYouTubeQuery, getVisibleYouTubePosition, getScreenReadMode, parseScreenScroll, parseScreenButtonClick, parseSystemNavigation } from "./voice-session.js";
 
 // ============================================================================
 // MAIN ASSISTANT CONTROLLER (Voice + Actions + Native Android Bridge + UI)
@@ -27,7 +27,7 @@ const chatHistory = [];
 let recognition = null;
 let isListening = false;
 let deferredInstallPrompt = null;
-const voiceSession = createVoiceSession();
+const voiceSession = createVoiceSession({ continuous: true });
 let lastYouTubeQuery = "";
 
 // Screen Action Watching State
@@ -354,28 +354,35 @@ function toggleVoiceListening() {
   }
 }
 
-// Recognized commands run directly; there is no task list.
+// Each turn is serialized. Native recognition resumes after command processing and TTS.
+let phoneSessionGeneration = 0;
 window.onAndroidVoiceResult = async function (spokenText) {
-  const result = voiceSession.accept(spokenText);
-  if (["wake", "ready", "execute"].includes(result.type)) {
-    window.JarvisAndroid?.showCommandTranscript(spokenText);
-  }
-  if (result.type === "wake") {
-    showFloatingHud("জি স্যার, বলুন", 3000);
-    window.JarvisAndroid?.acknowledgeWake();
-  } else if (result.type === "ready") {
-    showFloatingHud("বলুন, আমি শুনছি", 3000);
-  } else if (result.type === "cancel") {
-    window.JarvisAndroid?.stopVoiceRecognition();
-    appendBotMessage("শোনা বন্ধ করেছি।");
-  } else if (result.type === "execute") {
-    // Stop the microphone after one instruction; the next tap starts a fresh session.
-    voiceSession.clear();
-    window.JarvisAndroid?.stopVoiceRecognition();
-    for (const command of result.commands) await handleUserCommand(command);
+  const generation = phoneSessionGeneration;
+  const current = () => generation === phoneSessionGeneration;
+  try {
+    const result = voiceSession.accept(spokenText);
+    if (["wake", "ready", "execute"].includes(result.type)) {
+      window.JarvisAndroid?.showCommandTranscript(spokenText);
+    }
+    if (result.type === "wake") {
+      showFloatingHud("জি স্যার, বলুন", 3000);
+      window.JarvisAndroid?.acknowledgeWake();
+    } else if (result.type === "ready") {
+      showFloatingHud("বলুন, আমি শুনছি", 3000);
+    } else if (result.type === "cancel") {
+      window.JarvisAndroid?.stopVoiceRecognition();
+      appendBotMessage("শোনা বন্ধ করেছি।");
+    } else if (result.type === "execute") {
+      for (const command of result.commands) await handleUserCommand(command, { current, phoneSession: true });
+    }
+  } catch (error) {
+    if (current()) speakBangla("দুঃখিত, নির্দেশটি সম্পন্ন করা যায়নি। আবার বলুন।");
+  } finally {
+    if (current()) window.JarvisAndroid?.voiceCommandFinished();
   }
 };
 window.onAndroidVoiceSessionEnded = function () {
+  phoneSessionGeneration++;
   voiceSession.clear();
 };
 
@@ -781,7 +788,7 @@ async function executeLearnedMacro(macro, overrideQuery = "") {
 // ----------------------------------------------------------------------------
 // Main Command Execution Pipeline
 // ----------------------------------------------------------------------------
-export async function handleUserCommand(rawInput) {
+export async function handleUserCommand(rawInput, { current = () => true, phoneSession = false } = {}) {
   const text = rawInput.trim();
   if (!text) return;
 
@@ -799,14 +806,15 @@ export async function handleUserCommand(rawInput) {
   const screenMode = getScreenReadMode(text);
   const scrollDirection = parseScreenScroll(text);
   const buttonClick = parseScreenButtonClick(text);
-  if (screenMode || scrollDirection || buttonClick) {
+  const navigation = parseSystemNavigation(text);
+  if (screenMode || scrollDirection || buttonClick || navigation) {
     if (!hasAndroidBridge() || typeof window.JarvisAndroid.performScreenAction !== "function") {
       const reply = "এই স্ক্রিন ফিচারটি Android অ্যাপে Accessibility চালু থাকলে ব্যবহার করা যাবে।";
       appendBotMessage(reply);
       speakBangla(reply);
     } else {
       appendBotMessage("দৃশ্যমান স্ক্রিনে আপনার নির্দেশটি পরীক্ষা করছি।");
-      const action = screenMode ? "read:" + screenMode : scrollDirection ? "scroll:" + scrollDirection : "click";
+      const action = screenMode ? "read:" + screenMode : scrollDirection ? "scroll:" + scrollDirection : navigation ? "global:" + navigation : "click";
       window.JarvisAndroid.performScreenAction(action, buttonClick?.label || "");
     }
     return;
@@ -858,6 +866,10 @@ export async function handleUserCommand(rawInput) {
 
   // 0C. Replay Learned Screen Workflow ("আমি যেভাবে সার্চ করছি ও গান চালু করছি সেভাবে করো")
   const macroHit = matchLearnedMacro(text, brain);
+  if (macroHit && phoneSession) {
+    speakBangla("এই কথোপকথনে সংরক্ষিত বহু ধাপের কাজ চালানো সমর্থিত নয়। আলাদা নির্দেশ দিন।");
+    return;
+  }
   if (macroHit) {
     await executeLearnedMacro(macroHit.macro, macroHit.overrideQuery);
     return;
@@ -977,6 +989,7 @@ export async function handleUserCommand(rawInput) {
       window.open(`https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`, "_blank", "noopener");
     }
     appendBotMessage(`YouTube-এ **${query}** সার্চ করছি।`);
+    speakBangla("ইউটিউবে সার্চ করছি।");
     return;
   }
 
@@ -994,6 +1007,7 @@ export async function handleUserCommand(rawInput) {
     lastYouTubeQuery = query;
     const searchQuery = /ভিডিও|वीडियो|video/i.test(text) ? query : `${query} গান`;
     const song = await searchPlayableMusic(searchQuery);
+    if (!current()) return;
     const safeUrl = escapeHtml(song.ytUrl);
     if (hasAndroidBridge() && typeof window.JarvisAndroid.openYouTubeResult === "function") {
       window.JarvisAndroid.openYouTubeResult(song.query, song.videoId || "");
@@ -1005,6 +1019,7 @@ export async function handleUserCommand(rawInput) {
       : `**${song.query}**-এর সার্চ ফলাফল খুলছি। Accessibility চালু থাকলে প্রথম ভিডিও খোলার চেষ্টা করব; না পারলে নিজে নির্বাচন করুন।`;
     const card = `<div class="action-card"><div class="action-card-title">🎵 ${escapeHtml(song.query)}</div><div class="action-btn-row"><a class="act-btn youtube" href="${safeUrl}" target="_blank" rel="noopener">▶️ YouTube-এ খুলুন</a></div></div>`;
     appendBotMessage(reply, card, "মিউজিক ও ইউটিউব ইঞ্জিন");
+    speakBangla(reply);
     return;
   }
 
@@ -1013,6 +1028,7 @@ export async function handleUserCommand(rawInput) {
     setReactorMode("thinking", "ইন্টারনেট থেকে আজকের লাইভ আবহাওয়া আনছি...");
     try {
       const w = await fetchLiveWeather(text, brain);
+      if (!current()) return;
       const card = `
         <div class="action-card">
           <div class="action-card-title">🌦️ ${escapeHtml(w.city)} — লাইভ আবহাওয়া রিপোর্ট</div>
@@ -1029,6 +1045,7 @@ export async function handleUserCommand(rawInput) {
       speakBangla(w.speechText);
       return;
     } catch {
+      if (!current()) return;
       const errMsg = "দুঃখিত বস, এই মুহূর্তে আবহাওয়া সার্ভার থেকে ডেটা আনা যায়নি। ইন্টারনেট সংযোগ চেক করে আবার বলুন।";
       appendBotMessage(errMsg, "", "আবহাওয়া ইঞ্জিন");
       speakBangla(errMsg);
@@ -1096,6 +1113,7 @@ export async function handleUserCommand(rawInput) {
   setReactorMode("thinking", "নেট ও এআই ব্রেন থেকে উত্তর খুঁজছি...");
   chatHistory.push({ role: "user", content: text });
   const aiAns = await askSmartAI(text, brain, chatHistory);
+  if (!current()) return;
   chatHistory.push({ role: "assistant", content: aiAns.text });
 
   let linkCard = "";

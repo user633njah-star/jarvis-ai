@@ -1,5 +1,5 @@
 // A tap or wake phrase authorizes one spoken command. There is no task queue.
-export function createVoiceSession() {
+export function createVoiceSession({ continuous = false } = {}) {
   let armed = true;
   return {
     accept(value) {
@@ -22,8 +22,8 @@ export function createVoiceSession() {
       }
       // Do not execute background conversations after a command; require a
       // new wake phrase (or a fresh tap) for the next instruction.
-      if (!armed) return { type: "ignored" };
-      armed = false;
+      if (!armed && !continuous) return { type: "ignored" };
+      armed = continuous;
       return { type: "execute", commands: [text] };
     },
     clear() { armed = true; },
@@ -83,4 +83,12 @@ export function parseScreenButtonClick(text) {
   if (!match) return null;
   const label = match[1].trim().replace(/^["“']|["”']$/g, "").trim();
   return label ? { label } : null;
+}
+
+// Global navigation must be an explicit, complete command; do not infer "here".
+export function parseSystemNavigation(value) {
+  const text = String(value || "").toLowerCase().replace(/[।.!?,]/g, " ").replace(/\s+/g, " ").trim();
+  if (/^(?:হোম(?:ে| স্ক্রিনে)? (?:যাও|যান|চলে যাও)|হোম বাটন চাপ(?:ো|ুন)?|go home|home screen|होम (?:जाओ|जाएं))$/.test(text)) return "home";
+  if (/^(?:পেছনে (?:যাও|যান)|আগের স্ক্রিনে (?:যাও|যান)|ব্যাক (?:করো|যাও|চাপো)|go back|press back|back|वापस जाओ)$/.test(text)) return "back";
+  return null;
 }
