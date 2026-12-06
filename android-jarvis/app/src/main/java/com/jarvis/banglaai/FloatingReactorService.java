@@ -63,8 +63,9 @@ public class FloatingReactorService extends Service {
 
     public static boolean startListening() {
         if (instance == null) return false;
+        if (instance.listening) return false;
         instance.beginListening();
-        return true;
+        return instance.listening;
     }
 
     public static void stopListening() {
@@ -164,6 +165,7 @@ public class FloatingReactorService extends Service {
             Toast.makeText(this, "এই ফোনে ভয়েস শনাক্তকারী পাওয়া যায়নি", Toast.LENGTH_LONG).show();
             return;
         }
+        WakeWordService.pauseForCommand();
         try {
             recognizer = SpeechRecognizer.createSpeechRecognizer(this);
             recognizer.setRecognitionListener(new RecognitionListener() {
@@ -259,6 +261,7 @@ public class FloatingReactorService extends Service {
         if (coreText != null) { coreText.setContentDescription("নিও স্লিপ মোডে"); coreText.setScaleX(0.75f); coreText.setScaleY(0.75f); }
         if (bobAnimator != null) bobAnimator.cancel();
         if (discard) MainActivity.voiceSessionEnded();
+        WakeWordService.resumeAfterCommand();
     }
 
     @Override
@@ -351,7 +354,7 @@ public class FloatingReactorService extends Service {
                         return true;
 
                     case MotionEvent.ACTION_UP:
-                        if (!dragged) {
+                        if (!dragged && getSharedPreferences("neo_wake_settings", MODE_PRIVATE).getBoolean("tap", true)) {
                             beginListening();
                         }
                         return true;
@@ -366,6 +369,7 @@ public class FloatingReactorService extends Service {
 
     @Override
     public void onDestroy() {
+        stopService(new Intent(this, WakeWordService.class));
         finishListening(true);
         instance = null;
         MainActivity.notifyOverlayVisible(false);

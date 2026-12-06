@@ -8,6 +8,7 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import androidx.core.app.NotificationManagerCompat;
 import android.provider.MediaStore;
 import android.provider.Settings;
 import android.speech.RecognizerIntent;
@@ -36,11 +37,15 @@ public class MainActivity extends AppCompatActivity {
     private static final int REQ_VOICE = 501;
     private static final int REQ_MIC_PERM = 502;
     private static final int REQ_OVERLAY_PERM = 503;
+    private static final int REQ_WAKE_PERMS = 504;
     private static MainActivity activeInstance;
 
     private WebView webView;
     private TextToSpeech tts;
     private boolean listenAfterOverlayPermission;
+    private boolean activityVisible;
+    private boolean wakePermissionPending;
+    private boolean wakeStartAfterResume;
 
 
     public static boolean isVoiceReady() {
@@ -52,6 +57,15 @@ public class MainActivity extends AppCompatActivity {
         if (activity == null || activity.webView == null) return;
         activity.runOnUiThread(() -> activity.webView.evaluateJavascript(
             "window.onNativeOverlayChanged && window.onNativeOverlayChanged(" + visible + ");", null));
+    }
+
+    public static void notifyWakeWordState(boolean enabled, String message) {
+        MainActivity activity = activeInstance;
+        if (activity == null || activity.webView == null) return;
+        activity.runOnUiThread(() -> {
+            if (activity.webView != null) activity.webView.evaluateJavascript(
+                "window.onWakeWordState && window.onWakeWordState(" + enabled + "," + JSONObject.quote(message) + ");", null);
+        });
     }
 
     public static void deliverVoice(String text) {
@@ -190,6 +204,62 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    @Override protected void onResume() {
+        super.onResume();
+        activityVisible = true;
+        if (wakeStartAfterResume) {
+            wakeStartAfterResume = false;
+            enableVoiceWake();
+        }
+        notifyWakeWordState(WakeWordService.isEnabled(), WakeWordService.isEnabled() ? "ভয়েস ওয়েক চালু।" : "ভয়েস ওয়েক বন্ধ।");
+    }
+    @Override protected void onPause() { activityVisible = false; super.onPause(); }
+
+    private void enableVoiceWake() {
+        if (!activityVisible) {
+            notifyWakeWordState(false, "অ্যাপ খুলে ভয়েস ওয়েক চালু করুন।");
+            return;
+        }
+        if (!FloatingReactorService.isOverlayVisible()) {
+            notifyWakeWordState(false, "আগে ভাসমান রিয়্যাক্টর চালু করুন, তারপর আবার চেষ্টা করুন।");
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) requestOverlayPermission(false);
+            else startService(new Intent(this, FloatingReactorService.class));
+            return;
+        }
+        ArrayList<String> needed = new ArrayList<>();
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+            needed.add(Manifest.permission.RECORD_AUDIO);
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            needed.add(Manifest.permission.POST_NOTIFICATIONS);
+        if (!needed.isEmpty()) {
+            wakePermissionPending = true;
+            ActivityCompat.requestPermissions(this, needed.toArray(new String[0]), REQ_WAKE_PERMS);
+            return;
+        }
+        if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) {
+            notifyWakeWordState(false, "নিরাপত্তার জন্য অ্যাপের নোটিফিকেশন চালু করুন, তারপর আবার চেষ্টা করুন।");
+            return;
+        }
+        try {
+            ContextCompat.startForegroundService(this, new Intent(this, WakeWordService.class));
+        } catch (RuntimeException e) {
+            notifyWakeWordState(false, "মাইক্রোফোন সার্ভিস চালু হয়নি। অ্যাপ খুলে আবার চেষ্টা করুন।");
+        }
+    }
+
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_WAKE_PERMS && wakePermissionPending) {
+            wakePermissionPending = false;
+            boolean granted = grantResults.length > 0;
+            for (int result : grantResults) granted &= result == PackageManager.PERMISSION_GRANTED;
+            if (granted) {
+                if (activityVisible) enableVoiceWake();
+                else wakeStartAfterResume = true;
+            } else notifyWakeWordState(false, "ভয়েস ওয়েকের জন্য মাইক্রোফোন ও নোটিফিকেশন অনুমতি প্রয়োজন।");
+        }
+    }
+
     private void requestOverlayPermission(boolean startListening) {
         listenAfterOverlayPermission = startListening;
         new AlertDialog.Builder(this)
@@ -210,6 +280,25 @@ public class MainActivity extends AppCompatActivity {
     }
 
     public class JarvisNativeBridge {
+        @JavascriptInterface public boolean isTapWakeEnabled() {
+            return getSharedPreferences("neo_wake_settings", MODE_PRIVATE).getBoolean("tap", true);
+        }
+        @JavascriptInterface public void setTapWakeEnabled(boolean enabled) {
+            getSharedPreferences("neo_wake_settings", MODE_PRIVATE).edit().putBoolean("tap", enabled).apply();
+        }
+        @JavascriptInterface public boolean isVoiceWakeEnabled() { return WakeWordService.isEnabled(); }
+        @JavascriptInterface public void setVoiceWakeEnabled(boolean enabled) {
+            runOnUiThread(() -> {
+                if (enabled) enableVoiceWake();
+                else {
+                    wakePermissionPending = false;
+                    wakeStartAfterResume = false;
+                    stopService(new Intent(MainActivity.this, WakeWordService.class));
+                    notifyWakeWordState(false, "ভয়েস ওয়েক বন্ধ।");
+                }
+            });
+        }
+
 
         @JavascriptInterface
         public void speak(String text) {
@@ -468,7 +557,10 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
-        if (activeInstance == this) activeInstance = null;
+        if (activeInstance == this) {
+            activeInstance = null;
+            stopService(new Intent(this, WakeWordService.class));
+        }
         if (tts != null) {
             tts.stop();
             tts.shutdown();

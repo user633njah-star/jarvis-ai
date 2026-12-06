@@ -1544,6 +1544,33 @@ function bindEvents() {
   });
 }
 
+// Independent Android wake controls. Voice wake is deliberately never auto-started.
+window.onWakeWordState = (enabled, message) => {
+  const checkbox = document.getElementById("cfgVoiceWake");
+  if (checkbox) checkbox.checked = enabled;
+  const status = document.getElementById("wakeStatus");
+  if (status) status.textContent = message;
+};
+function bindWakeSettings() {
+  const tap = document.getElementById("cfgTapWake");
+  const voice = document.getElementById("cfgVoiceWake");
+  const bridge = hasAndroidBridge() ? window.JarvisAndroid : null;
+  if (!bridge || typeof bridge.setVoiceWakeEnabled !== "function") {
+    if (tap) tap.disabled = true;
+    if (voice) voice.disabled = true;
+    return;
+  }
+  tap.checked = bridge.isTapWakeEnabled();
+  voice.checked = bridge.isVoiceWakeEnabled();
+  document.getElementById("wakeStatus").textContent = voice.checked ? "ভয়েস ওয়েক চালু।" : "ভয়েস ওয়েক বন্ধ।";
+  tap.addEventListener("change", () => bridge.setTapWakeEnabled(tap.checked));
+  voice.addEventListener("change", () => {
+    const requested = voice.checked;
+    if (requested) document.getElementById("wakeStatus").textContent = "অনুমতি পরীক্ষা করা হচ্ছে…";
+    bridge.setVoiceWakeEnabled(requested);
+  });
+}
+
 // Avoid showing a second in-app bubble when Android's system overlay is active.
 window.onNativeOverlayChanged = (visible) => {
   if (els.floatingReactor) els.floatingReactor.style.display = visible ? "none" : "";
@@ -1556,6 +1583,7 @@ function bootAssistant() {
   }
   refreshBrainUI();
   bindEvents();
+  bindWakeSettings();
 
   if ("speechSynthesis" in window) {
     window.speechSynthesis.getVoices();

@@ -1,0 +1,5 @@
+PocketSphinx Android 5prealpha AAR and en-us-ptm acoustic model originate from:
+https://github.com/cmusphinx/pocketsphinx-android-demo (master; retrieved 2026-12-06)
+The included binary and model are distributed under the accompanying BSD notices.
+The wake dictionary contains the "hey" and "neo" pronunciations from the CMU dictionary.
+No audio files are logged by the application's wake-word implementation.
