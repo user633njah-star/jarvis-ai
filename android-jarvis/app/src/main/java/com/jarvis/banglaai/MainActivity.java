@@ -59,6 +59,15 @@ public class MainActivity extends AppCompatActivity {
             "window.onNativeOverlayChanged && window.onNativeOverlayChanged(" + visible + ");", null));
     }
 
+    public static void notifyLiveState(boolean enabled, String message) {
+        MainActivity activity = activeInstance;
+        if (activity == null || activity.webView == null) return;
+        activity.runOnUiThread(() -> {
+            if (activity.webView != null) activity.webView.evaluateJavascript(
+                "window.onLiveState && window.onLiveState(" + enabled + "," + JSONObject.quote(message) + ");", null);
+        });
+    }
+
     public static void notifyWakeWordState(boolean enabled, String message) {
         MainActivity activity = activeInstance;
         if (activity == null || activity.webView == null) return;
@@ -220,6 +229,10 @@ public class MainActivity extends AppCompatActivity {
     @Override protected void onPause() { activityVisible = false; super.onPause(); }
 
     private void enableVoiceWake() {
+        if (LiveConversationService.isRunning()) {
+            notifyWakeWordState(false, "লাইভ কল বন্ধ করে ভয়েস ওয়েক চালু করুন।");
+            return;
+        }
         if (!activityVisible) {
             notifyWakeWordState(false, "অ্যাপ খুলে ভয়েস ওয়েক চালু করুন।");
             return;
@@ -283,6 +296,44 @@ public class MainActivity extends AppCompatActivity {
     }
 
     public class JarvisNativeBridge {
+        @JavascriptInterface public boolean isLiveRunning() { return LiveConversationService.isRunning(); }
+        @JavascriptInterface public String getLiveEndpoint() {
+            return getSharedPreferences("neo_live_settings", MODE_PRIVATE).getString("endpoint", "");
+        }
+        @JavascriptInterface public void stopLiveConversation() {
+            runOnUiThread(() -> {
+                stopService(new Intent(MainActivity.this, LiveConversationService.class));
+                notifyLiveState(false, "লাইভ কল বন্ধ।");
+            });
+        }
+        @JavascriptInterface public void startLiveConversation(String endpoint) {
+            runOnUiThread(() -> {
+                if (LiveConversationService.isRunning()) { notifyLiveState(true, "লাইভ কল চলছে।"); return; }
+                if (!activityVisible) { notifyLiveState(false, "অ্যাপ খুলে লাইভ কল শুরু করুন।"); return; }
+                if (!LiveConversationService.isAllowedEndpoint(endpoint)) {
+                    notifyLiveState(false, "ঠিকানা অবশ্যই wss://, অথবা নিজের LAN-এর ws:// IPv4 ঠিকানা হতে হবে; পাসওয়ার্ড বা query রাখবেন না।"); return;
+                }
+                if (ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED ||
+                    (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)) {
+                    ArrayList<String> permissions = new ArrayList<>();
+                    if (ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) permissions.add(Manifest.permission.RECORD_AUDIO);
+                    if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) permissions.add(Manifest.permission.POST_NOTIFICATIONS);
+                    ActivityCompat.requestPermissions(MainActivity.this, permissions.toArray(new String[0]), REQ_WAKE_PERMS);
+                    notifyLiveState(false, "মাইক্রোফোন ও নোটিফিকেশন অনুমতি দিয়ে আবার শুরু চাপুন।"); return;
+                }
+                if (!NotificationManagerCompat.from(MainActivity.this).areNotificationsEnabled()) {
+                    notifyLiveState(false, "ফোনের অ্যাপ নোটিফিকেশন চালু করে আবার চেষ্টা করুন।"); return;
+                }
+                stopService(new Intent(MainActivity.this, WakeWordService.class));
+                FloatingReactorService.stopListening();
+                if (tts != null) tts.stop();
+                getSharedPreferences("neo_live_settings", MODE_PRIVATE).edit().putString("endpoint", endpoint.trim()).apply();
+                Intent service = new Intent(MainActivity.this, LiveConversationService.class).putExtra("endpoint", endpoint.trim());
+                try { ContextCompat.startForegroundService(MainActivity.this, service); }
+                catch (RuntimeException error) { notifyLiveState(false, "লাইভ কল শুরু হয়নি। অ্যাপ খুলে আবার চেষ্টা করুন।"); }
+            });
+        }
+
         @JavascriptInterface public boolean isTapWakeEnabled() {
             return getSharedPreferences("neo_wake_settings", MODE_PRIVATE).getBoolean("tap", true);
         }

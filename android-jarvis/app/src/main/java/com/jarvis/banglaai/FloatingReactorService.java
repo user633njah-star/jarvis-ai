@@ -192,6 +192,10 @@ public class FloatingReactorService extends Service {
     }
 
     private void beginListening() {
+        if (LiveConversationService.isRunning()) {
+            Toast.makeText(this, "লাইভ কথোপকথন চলছে। নোটিফিকেশন থেকে বন্ধ করুন।", Toast.LENGTH_SHORT).show();
+            return;
+        }
         if (listening) { finishListening(true); return; }
         if (!MainActivity.isVoiceReady()) {
             Toast.makeText(this, "প্রথমে জারভিস অ্যাপ খুলুন", Toast.LENGTH_LONG).show();

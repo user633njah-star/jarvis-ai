@@ -1554,6 +1554,28 @@ function bindEvents() {
   });
 }
 
+window.onLiveState = (enabled, message) => {
+  const status = document.getElementById("liveStatus");
+  if (status) status.textContent = message;
+  const start = document.getElementById("startLiveBtn"), stop = document.getElementById("stopLiveBtn");
+  if (start) start.disabled = enabled;
+  if (stop) stop.disabled = !enabled;
+};
+function bindLiveSettings() {
+  const input = document.getElementById("cfgLiveEndpoint");
+  const start = document.getElementById("startLiveBtn"), stop = document.getElementById("stopLiveBtn");
+  const bridge = hasAndroidBridge() ? window.JarvisAndroid : null;
+  if (!bridge || typeof bridge.startLiveConversation !== "function") {
+    start.disabled = stop.disabled = true;
+    document.getElementById("liveStatus").textContent = "শুধু Android APK-তে পাওয়া যাবে।";
+    return;
+  }
+  input.value = bridge.getLiveEndpoint();
+  window.onLiveState(bridge.isLiveRunning(), bridge.isLiveRunning() ? "লাইভ কল চলছে।" : "লাইভ কল বন্ধ।");
+  start.addEventListener("click", () => bridge.startLiveConversation(input.value.trim()));
+  stop.addEventListener("click", () => bridge.stopLiveConversation());
+}
+
 // Independent Android wake controls. Voice wake is deliberately never auto-started.
 window.onWakeWordState = (enabled, message) => {
   const checkbox = document.getElementById("cfgVoiceWake");
@@ -1595,6 +1617,7 @@ function bootAssistant() {
   refreshBrainUI();
   bindEvents();
   bindWakeSettings();
+  bindLiveSettings();
 
   if ("speechSynthesis" in window) {
     window.speechSynthesis.getVoices();

@@ -42,7 +42,7 @@ jobs:
         working-directory: android-jarvis
         run: |
           set -o pipefail
-          gradle assembleDebug --no-daemon 2>&1 | tee "$RUNNER_TEMP/jarvis-gradle-build.log"
+          gradle testDebugUnitTest assembleDebug --no-daemon 2>&1 | tee "$RUNNER_TEMP/jarvis-gradle-build.log"
 
       - name: Report Android build errors
         if: failure()

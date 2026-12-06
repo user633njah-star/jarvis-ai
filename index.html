@@ -262,6 +262,13 @@
           <label style="font-size:0.84rem;color:#bae6fd;">ডিফল্ট শহর (আবহাওয়ার জন্য)</label>
           <input class="input-field" id="cfgCity" placeholder="Dhaka" />
 
+          <h3>🎙️ লাইভ কথোপকথন (পরীক্ষামূলক)</h3>
+          <p style="font-size:0.8rem;color:#cbd5e1;">নিজের কম্পিউটারে Hugging Face speech-to-speech সার্ভার চালু রেখে তার Realtime WebSocket ঠিকানা দিন। এটি Gemini API key নয়। কম্পিউটার ছাড়া এই মোড চলবে না; শুধু মডেল লোকালি চললে API ফি নেই।</p>
+          <label for="cfgLiveEndpoint">আপনার নিজের লাইভ সার্ভারের ঠিকানা</label>
+          <input class="input-field" id="cfgLiveEndpoint" autocomplete="off" placeholder="ws://আপনার-কম্পিউটারের-LAN-IP:8765/v1/realtime" />
+          <p style="font-size:0.8rem;color:#cbd5e1;">চালু করলে মাইক্রোফোন অবিরত চালু থাকবে, অডিও সার্ভারে যাবে এবং নোটিফিকেশনে বন্ধ বাটন থাকবে। বাটন/স্ক্রিন পড়ার নির্দেশ দিলে দৃশ্যমান তথ্যও সার্ভারে যেতে পারে। নিজস্ব বিশ্বস্ত নেটওয়ার্ক ছাড়া নিরাপত্তাহীন ws ব্যবহার করবেন না; দূরবর্তী ঠিকানায় wss প্রয়োজন।</p>
+          <div><button class="act-btn primary" id="startLiveBtn" type="button">🎙️ লাইভ কল শুরু</button> <button class="act-btn" id="stopLiveBtn" type="button">⏹️ লাইভ কল বন্ধ</button></div>
+          <p id="liveStatus" role="status" style="font-size:0.8rem;color:#cbd5e1;">লাইভ কল বন্ধ।</p>
           <label><input type="checkbox" id="cfgTapWake" checked /> ভাসমান রিয়্যাক্টরে ট্যাপ করে জাগান</label>
           <label><input type="checkbox" id="cfgVoiceWake" /> কণ্ঠে “হে নিও” বলে জাগান (পরীক্ষামূলক)</label>
           <p id="wakeStatus" style="font-size:0.8rem;color:#cbd5e1;">ভয়েস ওয়েক শুধু Android অ্যাপে চলে।</p>

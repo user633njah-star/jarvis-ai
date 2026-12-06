@@ -47,6 +47,8 @@
         <!-- Explicit opt-in only, with an ongoing microphone notification. -->
         <service android:name=".WakeWordService" android:exported="false" android:foregroundServiceType="microphone" />
 
+        <service android:name=".LiveConversationService" android:exported="false" android:foregroundServiceType="microphone" />
+
         <!-- Accessibility Service: WhatsApp Auto-Send + Watch & Learn Screen Actions -->
         <service
             android:name=".JarvisAccessibilityService"
