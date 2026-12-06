@@ -1,0 +1,15 @@
+{
+  "name": "jarvis-ai-bangla-assistant",
+  "version": "1.0.0",
+  "private": true,
+  "description": "জারভিস এআই (Jarvis AI) — স্বয়ংসম্পূর্ণ বাংলা ভয়েস অ্যাসিস্ট্যান্ট ও নিউরাল ব্রেন",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0 --port 5174",
+    "build": "vite build",
+    "preview": "vite preview --host 0.0.0.0 --port 5174"
+  },
+  "devDependencies": {
+    "vite": "^6.1.0"
+  }
+}

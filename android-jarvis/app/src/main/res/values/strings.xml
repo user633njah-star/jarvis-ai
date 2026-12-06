@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">জারভিস AI</string>
+    <string name="accessibility_desc">জারভিস এআই ভয়েস কমান্ড পেলে হোয়াটসঅ্যাপে আপনার বলা মেসেজ স্বয়ংক্রিয়ভাবে সেন্ড করতে সাহায্য করে।</string>
+</resources>

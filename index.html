@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+  <title>জারভিস এআই (Jarvis AI) — আপনার নিজস্ব স্বয়ংসম্পূর্ণ বাংলা অ্যাসিস্ট্যান্ট</title>
+  <meta name="theme-color" content="#040814" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="/manifest-assistant.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="/assets/icons/jarvis-icon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Anek+Bangla:wght@500;600;700&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/assets/css/assistant.css" />
+</head>
+<body>
+  <!-- =======================================================================
+       FULL-SCREEN DRAGGABLE & BOBBING FLOATING ARC REACTOR SYMBOL
+       ======================================================================= -->
+  <div class="floating-reactor-wrap" id="floatingReactor" title="আঙুল দিয়ে যেকোনো জায়গায় সরান অথবা ট্যাপ করে কথা বলুন">
+    <div class="floating-hud-bubble visible" id="floatingHud">
+      ⚡ ট্যাপ করে বলুন বা উপরে-নিচে সরান!
+    </div>
+    <div class="floating-reactor-bob" id="floatingBob">
+      <div class="float-ring-outer"></div>
+      <div class="float-ring-inner"></div>
+      <div class="float-core" id="floatingCoreIcon">⚡</div>
+    </div>
+  </div>
+
+  <div class="jarvis-shell">
+    <!-- Top Header -->
+    <header class="jarvis-header">
+      <div class="brand-wrap">
+        <div class="brand-orb-mini" aria-hidden="true"></div>
+        <div>
+          <h1 class="brand-title">
+            <span id="assistantTitle">জারভিস AI</span>
+            <span class="level-pill" id="levelBadge">Lv.১</span>
+          </h1>
+          <p class="brand-sub" id="stageSub">নিউরাল সেলফ-লার্নিং কোর • সক্রিয়</p>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button class="icon-btn" id="wakeWordBtn" title="'জারভিস' বা 'হে জারভিস' ডাকলেই অটো শুনবে">
+          👂 অটো-লিসেন
+        </button>
+        <button class="icon-btn" id="installPwaBtn" style="display:none;" title="ফোনে অ্যাপ হিসেবে ইনস্টল করুন">
+          📲 ইনস্টল
+        </button>
+        <a class="icon-btn" id="downloadZipBtn" href="/download-jarvis-zip" target="_blank" rel="noopener" title="আলাদা GitHub রিপোর জন্য পুরো প্রজেক্ট ডাউনলোড">
+          📦 ZIP ডাউনলোড
+        </a>
+        <button class="icon-btn active" id="voiceToggleBtn" title="ভয়েস অন/অফ">
+          🔊 অন
+        </button>
+      </div>
+    </header>
+
+    <!-- Active Screen-Watch Learning Banner -->
+    <div class="watch-banner" id="watchBanner">
+      <div>
+        👁️ <strong>স্ক্রিন লার্নিং চালু:</strong> আপনি এখন যা সার্চ ও চালু করবেন, জারভিস তা নিজের ব্রেনে শিখছে... (<span id="watchStepCount">০</span> ধাপ)
+      </div>
+      <button class="act-btn primary" id="finishWatchBtn" type="button">✅ শেখা সেভ করুন</button>
+    </div>
+
+    <!-- Navigation Tabs -->
+    <nav class="nav-tabs" aria-label="প্রধান মেনু">
+      <button class="tab-btn active" data-tab-target="panelChat">⚡ অ্যাসিস্ট্যান্ট</button>
+      <button class="tab-btn" data-tab-target="panelWatch">👁️ দেখে শেখানো (Screen Learn)</button>
+      <button class="tab-btn" data-tab-target="panelBrain">🧠 নিজস্ব ব্রেন ও মেমোরি</button>
+      <button class="tab-btn" data-tab-target="panelApk">📱 Android APK (ফ্লোটিং বাবল)</button>
+      <button class="tab-btn" data-tab-target="panelSettings">⚙️ সেটিংস</button>
+    </nav>
+
+    <!-- TAB 1: LIVE ASSISTANT -->
+    <section class="tab-panel active" id="panelChat">
+      <div class="reactor-stage">
+        <div class="arc-reactor" id="arcReactor" role="button" tabindex="0" aria-label="ভয়েস কমান্ড দিতে ট্যাপ করুন">
+          <div class="ring-1"></div>
+          <div class="ring-2"></div>
+          <div class="ring-3"></div>
+          <div class="core-heart" id="reactorIcon">⚡</div>
+        </div>
+        <div class="reactor-status" id="reactorStatus">
+          ভাসমান রিয়্যাক্টর বা এখানে ট্যাপ করে কথা বলুন (অথবা 👂 অটো-লিসেন অন করে "জারভিস" বলে ডাকুন)
+        </div>
+      </div>
+
+      <!-- One-Tap Command Chips -->
+      <div class="quick-chips">
+        <button class="chip" data-quick-cmd="স্ক্রিনে আমি কী করছি দেখে শেখো">👁️ আমার কাজ দেখে শেখো</button>
+        <button class="chip" data-quick-cmd="আমি যেভাবে সার্চ করছি ও গান চালু করছি সেভাবে গান চালু করো">🔁 শেখা নিয়মে গান চালু করো</button>
+        <button class="chip" data-quick-cmd="আজকের আবহাওয়া কেমন?">🌦️ আজকের আবহাওয়া</button>
+        <button class="chip" data-quick-cmd="হোয়াটসঅ্যাপ খোলো কেমন আছো এটা লিখে মেসেজ দাও">💬 WhatsApp মেসেজ</button>
+        <button class="chip" data-quick-cmd="আমার সোনার বাংলা গানটা চালু করো">🎵 গান চালু করো</button>
+      </div>
+
+      <!-- Conversation Stream -->
+      <div class="chat-stream" id="chatStream"></div>
+    </section>
+
+    <!-- TAB 2: WATCH & LEARN SCREEN RECORDER (Learn How User Searches & Plays Music) -->
+    <section class="tab-panel" id="panelWatch">
+      <div class="glass-card">
+        <h3>👁️ স্ক্রিনে আপনার কাজ দেখে শেখার ব্রেন (Action Observer & Replay)</h3>
+        <p style="margin:0;font-size:0.88rem;color:#cbd5e1;line-height:1.65;">
+          আপনি যখন <strong>"👁️ দেখা শুরু করো"</strong> চাপবেন (বা মুখে বলবেন <em>"স্ক্রিনে আমি কী করছি দেখে শেখো"</em>), জারভিস আপনার প্রতিটি ধাপ—আপনি কোন অ্যাপ ওপেন করলেন, কী লিখে সার্চ করলেন এবং কীভাবে গান চালু করলেন—সব নিজের নিউরাল ব্রেনে রেকর্ড করে শিখে নেবে! এরপর আপনি শুধু বলবেন: <strong>"আমি যেভাবে সার্চ করে গান চালু করেছি সেভাবে চালু করো"</strong>—সে হুবহু নিজে নিজে করে দেখাবে!
+        </p>
+
+        <div class="action-btn-row" style="margin-top:12px;">
+          <button class="act-btn primary" id="startWatchBtn" type="button">👁️ দেখা ও শেখা শুরু করো</button>
+          <button class="act-btn ghost" id="stopWatchBtn" type="button" style="display:none;">⏹️ দেখা শেষ করে ব্রেনে সেভ করো</button>
+        </div>
+
+        <!-- Live Practice / Demo Search & Player Box inside Screen so user can demonstrate right now -->
+        <div class="sandbox-box">
+          <div style="font-weight:700;color:#00e5ff;margin-bottom:8px;">
+            🎯 এখানেই করে দেখান (জারভিস আপনার হাতের কাজ দেখে শিখে নেবে):
+          </div>
+          <div class="action-btn-row" style="margin-bottom:10px;">
+            <button class="act-btn youtube" type="button" data-demo-app="YouTube" data-demo-url="https://m.youtube.com">▶️ ১. মিউজিক / YouTube ওপেন</button>
+            <button class="act-btn whatsapp" type="button" data-demo-app="WhatsApp" data-demo-url="https://wa.me/">💬 WhatsApp ওপেন</button>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <input class="input-field" id="demoSearchInput" style="flex:1;min-width:190px;" placeholder="২. এখানে গানের নাম লিখে সার্চ ও প্লে করে দেখান..." />
+            <button class="act-btn primary" id="demoSearchPlayBtn" type="button">🔍 সার্চ ও গান চালু করুন</button>
+          </div>
+          <div id="demoRecordedSteps" style="margin-top:10px;font-size:0.83rem;color:#fde68a;"></div>
+        </div>
+      </div>
+
+      <div class="glass-card">
+        <h3>🔁 জারভিসের ব্রেনে শেখা কাজের তালিকা (Learned Action Macros)</h3>
+        <p style="margin:0 0 8px;font-size:0.84rem;color:#94a9c9;">
+          যেকোনো শেখা কাজের পাশে <strong>"▶️ নিজে করে দেখাও"</strong> চাপলে অথবা মুখে বললে জারভিস নিজের ব্রেন দিয়ে ধাপগুলো রিप्ले করবে।
+        </p>
+        <div class="memory-list" id="macroList"></div>
+      </div>
+    </section>
+
+    <!-- TAB 3: AUTONOMOUS SELF-LEARNING BRAIN -->
+    <section class="tab-panel" id="panelBrain">
+      <div class="glass-card">
+        <h3>🧬 স্বয়ংসম্পূর্ণ নিউরাল ব্রেন গ্রোথ (Self-Evolving Brain)</h3>
+        <p style="margin:0;font-size:0.88rem;color:#94a9c9;">
+          আপনি যত কথা বলবেন ও কাজ করে দেখাবেন, আপনার অ্যাসিস্ট্যান্টের নিজস্ব ব্রেন তত উন্নত হবে।
+        </p>
+        <div class="xp-bar-outer">
+          <div class="xp-bar-inner" id="xpFill"></div>
+        </div>
+        <div style="font-size:0.83rem;color:#bae6fd;" id="xpText">লেভেল ১ — ২০ / ১০০ XP</div>
+
+        <div class="stats-row">
+          <div class="stat-box">
+            <div class="stat-num" id="statLevel">১</div>
+            <div class="stat-lbl">ব্রেন লেভেল</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-num" id="statMemories">১</div>
+            <div class="stat-lbl">স্মৃতি (Memory)</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-num" id="statSkills">১</div>
+            <div class="stat-lbl">শেখা অ্যাকশন</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Teach New Skill -->
+      <div class="glass-card">
+        <h3>⚡ নতুন কমান্ড শেখান (নিজে নিজে যা বলবে)</h3>
+        <p style="margin:0;font-size:0.84rem;color:#94a9c9;">
+          চ্যাটে মুখেও বলতে পারেন: <em>"যখন আমি বলব আসসালামু আলাইকুম তখন বলবে ওয়ালাইকুম আসসালাম বস"</em>
+        </p>
+        <div class="form-grid">
+          <input class="input-field" id="skillTrigger" placeholder="আপনি কী বললে? (যেমন: আমার মন খারাপ)" />
+          <input class="input-field" id="skillResponse" placeholder="অ্যাসিস্ট্যান্ট কী উত্তর দেবে? (যেমন: চিন্তা করবেন না বস, আমি সাথেই আছি!)" />
+          <button class="act-btn primary" id="addSkillBtn">➕ ব্রেনে নতুন কমান্ড যোগ করুন</button>
+        </div>
+        <div class="memory-list" id="skillList"></div>
+      </div>
+
+      <!-- Personal Facts / Memory -->
+      <div class="glass-card">
+        <h3>🧠 স্থায়ী স্মৃতি (Personal Memory)</h3>
+        <div class="form-grid">
+          <input class="input-field" id="memoryInput" placeholder="নতুন তথ্য লিখুন (যেমন: আমার প্রিয় গায়ক অরিজিৎ সিং)" />
+          <button class="act-btn primary" id="addMemoryBtn">💾 ব্রেনে সেভ করুন</button>
+        </div>
+        <div class="memory-list" id="memoryList"></div>
+      </div>
+
+      <!-- Saved Contacts -->
+      <div class="glass-card">
+        <h3>📇 কন্টাক্ট বুক (নাম বললেই WhatsApp মেসেজ বা কল যাবে)</h3>
+        <div class="form-grid">
+          <input class="input-field" id="contactName" placeholder="নাম (যেমন: আম্মু / রহিম)" />
+          <input class="input-field" id="contactPhone" placeholder="মোবাইল নম্বর (যেমন: 01712345678)" />
+          <button class="act-btn whatsapp" id="addContactBtn">📇 কন্টাক্ট সেভ করুন</button>
+        </div>
+        <div class="memory-list" id="contactList"></div>
+      </div>
+
+      <!-- Backup & Restore Brain -->
+      <div class="glass-card">
+        <h3>🔄 ব্রেন ব্যাকআপ ও ট্রান্সফার</h3>
+        <div class="action-btn-row">
+          <button class="act-btn ghost" id="exportBrainBtn">⬇️ ব্রেন ডাউনলোড (JSON)</button>
+          <label class="act-btn ghost" style="cursor:pointer;">
+            ⬆️ ব্রেন আপলোড / রিস্টোর
+            <input type="file" id="importBrainInput" accept=".json" style="display:none;" />
+          </label>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: NO-COMPUTER GITHUB ANDROID APK GUIDE -->
+    <section class="tab-panel" id="panelApk">
+      <div class="glass-card">
+        <h3>📱 পুরো ফোনের স্ক্রিনের উপর ভাসমান রিয়্যাক্টর বাবল (System Overlay APK)</h3>
+        <p style="font-size:0.9rem;color:#cbd5e1;line-height:1.7;">
+          ওয়েব ব্রাউজারে থাকাকালীন ডানপাশের নীল রিয়্যাক্টর সিম্বলটি পুরো পেজের উপরে ভাসে ও উঠানামা করে। আর আপনি যখন অন্য অ্যাপের (যেমন WhatsApp, Facebook, YouTube বা ফোনের হোমস্ক্রিন) উপরেও এই ভাসমান রিয়্যাক্টরটি রাখতে চান ও ফোনের স্ক্রিনের কাজ শেখাতে চান, তার জন্য আমাদের <strong>Android APK</strong>-তে যুক্ত করা হয়েছে:
+        </p>
+        <ul style="margin:6px 0 12px;padding-left:18px;color:#bae6fd;font-size:0.88rem;line-height:1.75;">
+          <li><strong>Floating Reactor Overlay Service:</strong> অ্যাপ থেকে বের হলেও ফোনের পুরো স্ক্রিনের উপর রিয়্যাক্টর আইকন উঠানামা করবে, আঙুল দিয়ে উপরে-নিচে ও ডানে-বামে সরানো যাবে এবং ট্যাপ করলেই কথা শুনবে!</li>
+          <li><strong>Accessibility Screen Action Learner:</strong> আপনি "দেখে শেখো" বলার পর ফোনের যেকোনো অ্যাপ খুলে সার্চ ও গান প্লে করলে এর Accessibility সার্ভিস সেই অ্যাপের নাম ও সার্চ টেক্সট নিজের ব্রেনে শিখে নেবে এবং পরে একা একাই ওই অ্যাপ খুলে গান চালু করবে!</li>
+        </ul>
+
+        <div class="action-btn-row" id="nativeAndroidControls" style="margin-bottom:12px;">
+          <a class="act-btn whatsapp" href="/download-jarvis-zip" target="_blank" rel="noopener">📦 ১ ক্লিকে jarvis-ai-project.zip ডাউনলোড করুন</a>
+          <button class="act-btn primary" id="launchSystemOverlayBtn" type="button">🚀 ফোনের ফুল-স্ক্রিন ভাসমান রিয়্যাক্টর চালু করুন (APK)</button>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:8px;font-size:0.88rem;color:#cbd5e1;">
+          <div><span class="step-badge">ধাপ ১</span> উপরের <strong>📦 ZIP</strong> বাটনে প্রজেক্ট ডাউনলোড করে আপনার আলাদা GitHub রিপোতে আপলোড করুন।</div>
+          <div><span class="step-badge">ধাপ ২</span> GitHub-এর <strong>Actions → Build Jarvis AI Android APK</strong> থেকে তৈরি হওয়া APK ফোনে ইনস্টল করুন।</div>
+          <div><span class="step-badge">ধাপ ৩</span> ফোনে <strong>"Display over other apps"</strong> এবং <strong>"Accessibility"</strong> পারমিশন অন করে দিলেই পুরো ফোনে জারভিস ভেসে থাকবে!</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 5: SETTINGS -->
+    <section class="tab-panel" id="panelSettings">
+      <div class="glass-card">
+        <h3>⚙️ অ্যাসিস্ট্যান্ট ও ভাসমান রিয়্যাক্টর সেটিংস</h3>
+        <div class="form-grid">
+          <label style="font-size:0.84rem;color:#bae6fd;">অ্যাসিস্ট্যান্টের নাম (ডাকনাম / Wake Word)</label>
+          <input class="input-field" id="cfgAssistantName" placeholder="জারভিস" />
+
+          <label style="font-size:0.84rem;color:#bae6fd;">আপনাকে কী নামে ডাকবে?</label>
+          <input class="input-field" id="cfgOwnerName" placeholder="বস" />
+
+          <label style="font-size:0.84rem;color:#bae6fd;">ডিফল্ট শহর (আবহাওয়ার জন্য)</label>
+          <input class="input-field" id="cfgCity" placeholder="Dhaka" />
+
+          <label style="font-size:0.84rem;color:#bae6fd;">এআই ব্রেন মোড</label>
+          <select class="input-field" id="cfgProvider">
+            <option value="auto">স্বয়ংক্রিয় (ফ্রি বিল্ট-ইন ব্রেন + অপশনাল কী)</option>
+            <option value="gemini">Google Gemini AI</option>
+            <option value="groq">Groq Ultra-Fast AI</option>
+            <option value="pollinations">শুধু ফ্রি জিরো-কী ক্লাউড ব্রেন</option>
+          </select>
+
+          <label style="font-size:0.84rem;color:#bae6fd;">অপশনাল: ফ্রি Gemini API Key</label>
+          <input class="input-field" type="password" id="cfgGeminiKey" placeholder="AIzaSy... (না দিলেও চলবে)" />
+
+          <label style="font-size:0.84rem;color:#bae6fd;">অপশনাল: ফ্রি Groq API Key</label>
+          <input class="input-field" type="password" id="cfgGroqKey" placeholder="gsk_... (না দিলেও চলবে)" />
+
+          <button class="act-btn primary" id="saveSettingsBtn">💾 সেটিংস সেভ করুন</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Fixed Bottom Voice + Text Input Bar -->
+  <div class="composer-bar">
+    <div class="composer-inner">
+      <input
+        type="text"
+        class="composer-input"
+        id="userInput"
+        placeholder="বলুন বা লিখুন: 'স্ক্রিনে কী করছি দেখে শেখো' বা 'আগের মতো গান চালু করো'..."
+        autocomplete="off"
+      />
+      <button class="round-btn mic-btn" id="micBtn" type="button" title="মুখে বলুন">🎙️</button>
+      <button class="round-btn send-btn" id="sendBtn" type="button" title="পাঠান">➤</button>
+    </div>
+  </div>
+
+  <script type="module" src="/assets/js/assistant.js"></script>
+</body>
+</html>
